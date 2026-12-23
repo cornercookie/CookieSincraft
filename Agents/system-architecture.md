@@ -2,8 +2,8 @@
 
 | 文件資訊 | 內容 |
 | --- | --- |
-| 版本／建立／更新 | v1.5／2026-11-27／2026-11-27 |
-| 變更摘要 | v1.5 依 opencode-gpu-port.md 增加 GPU 演算法：FSR 1.0（EASU＋RCAS，`fsr_easu.wgsl`／`fsr_rcas.wgsl`，上游 commit a21ffb8）、NIS（`nis_scaler.wgsl`，上傳 64×8 係數並由 NVScaler 索引，上游 commit 35e13ba）、Anime4K CNN x2 M（`anime4k_cnn_passes/` 9 個 pass，上游 commit 7684e95），並與 Bilinear 共用 wgpu 裝置、錯誤旗標與錯誤區域（`gpu.rs`）；新增 `scripts/glsl_to_wgsl_anime4k.py` 轉換腳本與其產物。`error_flag` 與 `on_uncaptured_error` 為同一 Arc；GPU 失敗回 `Err`，由 `commands.rs` 改跑 CPU Lanczos3。測試 1–3 已通過，視為「已移植」。 |
+| 版本／建立／更新 | v1.6／2026-11-27／2026-12-23 |
+| 變更摘要 | v1.6（任務 #5）：新增 `webp` 0.3（libwebp 有損編碼，C 原始碼由 cc 編譯）；非 Windows 平台 GPU 改用 Vulkan（Windows 仍為 DX12），供 Docker 以 Mesa lavapipe 執行 WGSL；本機 Docker 驗證 `tools/ci/docker-verify.sh` 取代 GitHub Actions 自動觸發；前端拆為 `src/lib/` 模組；版本 0.3.0。舊摘要：v1.5 依 opencode-gpu-port.md 增加 GPU 演算法：FSR 1.0（EASU＋RCAS，`fsr_easu.wgsl`／`fsr_rcas.wgsl`，上游 commit a21ffb8）、NIS（`nis_scaler.wgsl`，上傳 64×8 係數並由 NVScaler 索引，上游 commit 35e13ba）、Anime4K CNN x2 M（`anime4k_cnn_passes/` 9 個 pass，上游 commit 7684e95），並與 Bilinear 共用 wgpu 裝置、錯誤旗標與錯誤區域（`gpu.rs`）；新增 `scripts/glsl_to_wgsl_anime4k.py` 轉換腳本與其產物。`error_flag` 與 `on_uncaptured_error` 為同一 Arc；GPU 失敗回 `Err`，由 `commands.rs` 改跑 CPU Lanczos3。測試 1–3 已通過，視為「已移植」。 |
 | 權威來源 | `Cargo.toml`、`src-tauri/Cargo.toml`、`Cargo.lock`、`src-tauri/tauri.conf.json`、`src/package.json`、`src/vite.config.js`、`src-tauri/src/main.rs`、`src-tauri/src/gpu.rs`、`src-tauri/src/cpu.rs`、`src-tauri/shaders/bilinear.wgsl`、`src-tauri/shaders/fsr_easu.wgsl`、`src-tauri/shaders/fsr_rcas.wgsl`、`src-tauri/shaders/nis_scaler.wgsl`、`src-tauri/shaders/anime4k_cnn_passes/*.wgsl`、`scripts/glsl_to_wgsl_anime4k.py` |
 
 ## 技術堆疊
@@ -11,7 +11,8 @@
 | 層 | 技術（`Cargo.lock`／`node_modules` 實際版本） | 選用理由 |
 | --- | --- | --- |
 | 桌面框架 | Tauri 2（`tauri` 2.12.7，CLI 2.12.6） | 以 Rust 處理影像、系統 WebView 顯示介面，執行檔小 |
-| 前端 | Vite 5.4.21、原生 JavaScript、`@tauri-apps/api` 2.12.5 | 介面只有單一頁面，不需框架 |
+| 前端 | Vite 5.4.21、原生 JavaScript（ES 模組，`src/app.js` ＋ `src/lib/`）、`@tauri-apps/api` 2.12.5 | 五個頁面以側邊欄切換，仍不需框架 |
+| 有損 WebP | `webp` 0.3（libwebp） | `image` 0.24 只能寫無損 WebP |
 | 影像編解碼 | `image` 0.24.9（啟用 png、jpeg、gif、webp、pnm、tiff、bmp、ico、hdr） | 一個套件涵蓋所有支援格式 |
 | CPU 放大 | `fast_image_resize` 0.7.0 | 提供 Nearest／Bilinear／Catmull-Rom／Lanczos3 |
 | GPU 放大 | `wgpu` 0.19.4（啟用 dx12、vulkan-portability）＋ WGSL 運算著色器 | 不依賴特定廠商 SDK 即可在 GPU 執行 |
@@ -33,6 +34,19 @@
 | `src-tauri/icons/` | 應用程式與系統匣圖示 |
 | `src-tauri/gen/` | 前端建置產物與 Tauri 產生的 schema，不進版控 |
 | `target/` | Rust 建置產物與安裝檔，不進版控 |
+
+## 本機 Docker 驗證（v1.6）
+
+使用者要求不以 GitHub Actions 建置或驗證；`.github/workflows/ci.yml` 改為只能手動觸發。日常驗證：
+
+| 指令 | 內容 |
+| --- | --- |
+| `tools/ci/docker-verify.sh rust` | 前端 `npm ci && npm run build`，再在 Xvfb 下跑 `cargo test -p cookie-sincraft`（含真 Tauri app 的指令流程測試、lavapipe 上的 GPU 測試） |
+| `tools/ci/docker-verify.sh quality` | `tests/quality_report.rs`：放大畫質（PSNR／銳利度）與 8×8 格式轉換矩陣，圖輸出到 `target-docker/quality-report/` |
+| `tools/quality/anime4k_reference.py` | 以上游 GLSL 權重做 NumPy 參考實作，逐像素比對 GPU Anime4K 輸出 |
+| `tools/ui/snap.py` | WebKitGTK 載入建置後頁面（mock IPC），依 `tools/ui/steps.json` 操作並截圖 |
+
+映像檔 `tools/docker/Dockerfile.verify`（Ubuntu 24.04）。Rust 工具鏈由主機掛載。這些在 Linux 上跑，不涵蓋 Windows DX12、WebView2 與原生 Windows 對話框。
 
 ## 建置與發布
 

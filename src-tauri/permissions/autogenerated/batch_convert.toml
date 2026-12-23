@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-batch-convert"
+description = "Enables the batch_convert command without any pre-configured scope."
+commands.allow = ["batch_convert"]
+
+[[permission]]
+identifier = "deny-batch-convert"
+description = "Denies the batch_convert command without any pre-configured scope."
+commands.deny = ["batch_convert"]

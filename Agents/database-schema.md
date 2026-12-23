@@ -2,8 +2,8 @@
 
 | 文件資訊 | 內容 |
 | --- | --- |
-| 版本／建立／更新 | v1.4／2026-11-23／2026-11-27 |
-| 變更摘要 | v1.4 記錄取消與原子發布的先後及暫存清理。v1.3 記錄批次序號保留；v1.2 記錄同資料夾暫存、不覆寫發布與可信最近檔；v1.1 新增設定持久化。 |
+| 版本／建立／更新 | v1.5／2026-11-23／2026-12-23 |
+| 變更摘要 | v1.5（任務 #5）：新增 `trusted-folders.json`、前端 `localStorage` 介面偏好；檔名樣板預設改為 `{name}_upscaled_{size}.{ext}`（舊預設讀取時自動換新）；批次轉檔輸出與同名策略。舊摘要：v1.4 記錄取消與原子發布的先後及暫存清理。v1.3 記錄批次序號保留；v1.2 記錄同資料夾暫存、不覆寫發布與可信最近檔；v1.1 新增設定持久化。 |
 | 權威來源 | `src-tauri/Cargo.toml`（無資料庫相依）、`src-tauri/src/commands.rs`、`src-tauri/src/converter.rs`、`src-tauri/src/settings.rs`、`src/app.js` |
 
 ## 現況：沒有資料庫
@@ -27,6 +27,7 @@ flowchart LR
 | 放大結果 | `upscale`／`batch_upscale` | 原圖同資料夾或核准的輸出資料夾，套用輸出檔名設定 | 單張須明確確認才可取代；批次不覆寫 |
 | 匯出檔 | `export_image` | 存檔對話框選定路徑 | 由 Windows 存檔對話框詢問是否取代 |
 | 轉換檔 | `convert_image` | 存檔對話框選定路徑 | 同上 |
+| 批次轉檔 | `batch_convert` | 原檔旁或指定資料夾，`原檔名.新副檔名` | 依同名策略：改名（預設）／略過／覆寫；不覆寫來源 |
 
 - `converter.rs` 在目的資料夾獨佔建立暫存檔，完成編碼後才發布；未核准覆寫時用原子 no-replace，已核准才替換。放大／批次的取消和發布共用同一閘門：取消先到不改舊檔並清理暫存；發布先到則保留已完成檔。已用隔離 Windows 探針控制先後順序，不外推到目錄替換或原生 release GUI。
 - `src/app.js` 的 `resolveOutputPath` 保留批次項目的零起算序號：有 `{name}` 時沿用原有原檔名加序號；沒有 `{name}` 時在副檔名前加序號；若清理規則使用備用檔名，則為 `output_<序號>.<ext>`。單張不加序號。此規則不為磁碟上既有檔案自動改名，批次仍不得覆寫。
@@ -63,12 +64,19 @@ flowchart LR
 | `quality` | JPEG 品質 | 50～100，預設 85 |
 | `output_folder` | 自訂輸出資料夾 | 絕對路徑字串，或 `null`（寫入原圖同資料夾，現行行為） |
 | `keep_aspect_ratio` | 保持長寬比 | `true`/`false`，預設 `false` |
-| `filename_template` | 輸出檔名樣板 | 字串，預設 `{name}_upscaled_{scale}x.{ext}`；變數 `{name}`、`{scale}`、`{ext}` |
+| `filename_template` | 輸出檔名樣板 | 字串，預設 `{name}_upscaled_{size}.{ext}`；變數 `{name}`、`{size}`（如 `2x`、`w1920`、`h1080`、`long3840`）、`{scale}`（`{size}` 去掉結尾 x）、`{ext}`。舊預設 `{name}_upscaled_{scale}x.{ext}` 讀取時換成新預設 |
 | `recent_files` | 最近開啟檔案 | `settings.json` 的舊值只供顯示。後端在 `recent.json` 維護最多 5 筆已授權路徑、最新優先、去重；拖放暫存不持久化 |
 
 - 寫入方式：先寫暫存檔（`settings.json.tmp`）再 `rename` 至 `settings.json`（atomic replace），避免寫至一半的損壞檔。
 - 路徑由後端自行構建（Tauri app config dir），前端不得傳入路徑；不進入 `AppState.check_write` 允許清單，為後端內部例外，已文件化。
 - 損壞檔：`read_settings` 忽略損壞檔，回傳預設值，於狀態列提示；不自動覆寫損壞檔。
+
+## 持久化資料：trusted-folders.json 與 localStorage（v1.5）
+
+| 位置 | 內容 | 寫入者 |
+| --- | --- | --- |
+| app config dir `trusted-folders.json` | `{ output_folder }`：最近一次以原生對話框選為預設的輸出資料夾 | 只有 `select_output_folder(remember: true)` |
+| WebView `localStorage`（鍵前綴 `cs:`） | 介面偏好：目前頁面、各頁演算法／尺寸／格式／品質、批次的來源格式與同名策略 | 前端；不含授權，不影響後端檢查 |
 
 ## 日後加入儲存時
 

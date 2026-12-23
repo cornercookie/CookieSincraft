@@ -1,6 +1,18 @@
-#[cfg(all(test, windows))]
+/// GTK (Linux) allows one event loop per process, so every Tauri-app test
+/// runs inside this single #[test] with one shared app.
+#[cfg(test)]
 #[test]
-fn batch_valid_corrupt_valid() {
+fn tauri_command_flows() {
+    let app = folder_flows::app();
+    batch_valid_corrupt_valid(&app);
+    folder_flows::scan_then_batch_convert_webp_folder_to_png(&app);
+    folder_flows::batch_convert_skip_policy_and_lossy_webp(&app);
+    folder_flows::batch_upscale_keeps_each_aspect_ratio(&app);
+    folder_flows::single_upscale_scale_mode_and_conflict_rename(&app);
+}
+
+#[cfg(test)]
+fn batch_valid_corrupt_valid(app: &tauri::App) {
     use crate::commands::{batch_upscale, AppState, BatchItemDto, BatchProgress, BatchUpscaleDto};
     use std::sync::{Arc, Mutex};
     use tauri::ipc::Channel;
@@ -20,13 +32,6 @@ fn batch_valid_corrupt_valid() {
     }
     let corrupt_png = temp_dir.join("corrupt.png");
     std::fs::write(&corrupt_png, b"not a png file at all!!!").expect("write failed");
-    let mut context = tauri::generate_context!();
-    context.config_mut().app.windows.clear();
-    let app = tauri::Builder::default()
-        .any_thread()
-        .manage(AppState::isolated_for_tests())
-        .build(context)
-        .expect("build tauri app");
     let state = app.state::<AppState>();
     state.allow_read(valid_png1.to_str().unwrap());
     state.allow_read(valid_png2.to_str().unwrap());
@@ -80,6 +85,8 @@ fn batch_valid_corrupt_valid() {
         target_width: 5,
         target_height: 3,
         quality: None,
+        size: None,
+        conflict: Default::default(),
     };
     let result = tauri::async_runtime::block_on(batch_upscale(
         dto,
@@ -153,4 +160,317 @@ fn batch_valid_corrupt_valid() {
         "registry should be removed"
     );
     let _ = std::fs::remove_dir_all(&temp_dir);
+}
+
+// ---------------------------------------------------------------------------
+// Task #5: folder batch convert / batch upscale / aspect ratio, exercised
+// through the real Tauri commands (state, channels, permission checks).
+// ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod folder_flows {
+    use crate::commands::{
+        batch_convert, batch_upscale, compare_regions, scan_folder, upscale, AppState,
+        BatchConvertDto, BatchItemDto, BatchProgress, BatchUpscaleDto, ConflictPolicy, SizeSpec,
+        UpscaleJobDto, UpscaleProgress,
+    };
+    use std::path::{Path, PathBuf};
+    use std::sync::{Arc, Mutex};
+    use tauri::ipc::Channel;
+    use tauri::Manager;
+
+    pub(super) fn app() -> tauri::App {
+        let mut context = tauri::generate_context!();
+        context.config_mut().app.windows.clear();
+        tauri::Builder::default()
+            .any_thread()
+            .manage(AppState::isolated_for_tests())
+            .build(context)
+            .expect("build tauri app")
+    }
+
+    fn temp(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "cookiesincraft_{name}_{}_{}",
+            std::process::id(),
+            fastrand::u64(..)
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn gradient(w: u32, h: u32) -> image::DynamicImage {
+        image::DynamicImage::ImageRgba8(image::RgbaImage::from_fn(w, h, |x, y| {
+            image::Rgba([(x * 7 % 256) as u8, (y * 5 % 256) as u8, ((x + y) % 256) as u8, 255])
+        }))
+    }
+
+    fn save(img: &image::DynamicImage, path: &Path, format: crate::converter::ImageFormat) {
+        crate::converter::Converter::save_image(img, path, format, Some(90), true).unwrap();
+    }
+
+    fn channel<T: serde::de::DeserializeOwned + Send + 'static>() -> (Channel<T>, Arc<Mutex<Vec<T>>>)
+    {
+        let events = Arc::new(Mutex::new(Vec::<T>::new()));
+        let recv = Arc::clone(&events);
+        let chan = Channel::<T>::new(move |body| {
+            let tauri::ipc::InvokeResponseBody::Json(raw) = body else {
+                panic!("expected JSON")
+            };
+            recv.lock().unwrap().push(serde_json::from_str(&raw).unwrap());
+            Ok(())
+        });
+        (chan, events)
+    }
+
+    pub(super) fn scan_then_batch_convert_webp_folder_to_png(app: &tauri::App) {
+        use crate::converter::ImageFormat;
+        let dir = temp("scan_convert");
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        save(&gradient(40, 30), &dir.join("a.webp"), ImageFormat::WebP);
+        save(&gradient(31, 77), &dir.join("b.WEBP"), ImageFormat::WebP);
+        save(&gradient(20, 20), &dir.join("c.png"), ImageFormat::Png);
+        save(&gradient(12, 9), &dir.join("sub/d.webp"), ImageFormat::WebP);
+        std::fs::write(dir.join("notes.txt"), b"not an image").unwrap();
+        // An existing a.png must not be replaced (default policy: rename).
+        save(&gradient(5, 5), &dir.join("a.png"), ImageFormat::Png);
+
+        let state = app.state::<AppState>();
+        let folder = dir.to_string_lossy().to_string();
+
+        // Not picked through the dialog: refused.
+        let denied = tauri::async_runtime::block_on(scan_folder(folder.clone(), true, state.clone()));
+        assert!(denied.is_err());
+
+        state.allow_read_folder(&folder);
+        let flat = tauri::async_runtime::block_on(scan_folder(folder.clone(), false, state.clone()))
+            .unwrap();
+        assert_eq!(flat.files.len(), 4, "a.webp, a.png, b.WEBP, c.png");
+        let all = tauri::async_runtime::block_on(scan_folder(folder.clone(), true, state.clone()))
+            .unwrap();
+        assert_eq!(all.files.len(), 5);
+        let webps: Vec<_> = all.files.iter().filter(|f| f.format == "webp").collect();
+        assert_eq!(webps.len(), 3);
+        let b = webps.iter().find(|f| f.name == "b.WEBP").unwrap();
+        assert_eq!((b.width, b.height), (Some(31), Some(77)));
+        assert!(all.files.iter().any(|f| f.relative == "sub/d.webp"));
+
+        // The user excludes sub/d.webp, then converts the rest to PNG.
+        let items: Vec<String> = webps
+            .iter()
+            .filter(|f| f.relative != "sub/d.webp")
+            .map(|f| f.path.clone())
+            .collect();
+        let (chan, events) = channel::<BatchProgress>();
+        let dto = BatchConvertDto {
+            items,
+            format: "png".into(),
+            quality: None,
+            output_folder: None,
+            conflict: ConflictPolicy::Rename,
+        };
+        tauri::async_runtime::block_on(batch_convert(dto, chan, state.clone())).unwrap();
+        let ev = events.lock().unwrap();
+        let completed: Vec<_> = ev
+            .iter()
+            .filter_map(|e| match e {
+                BatchProgress::ItemCompleted { output_path, info, .. } => {
+                    Some((output_path.clone(), info.clone().unwrap()))
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(completed.len(), 2);
+        assert!(matches!(
+            ev.last(),
+            Some(BatchProgress::Completed { successes: 2, failures: 0, .. })
+        ));
+        let names: Vec<String> = completed
+            .iter()
+            .map(|(p, _)| Path::new(p).file_name().unwrap().to_string_lossy().to_string())
+            .collect();
+        assert!(names.contains(&"a (1).png".to_string()), "{names:?}");
+        assert!(names.contains(&"b.png".to_string()), "{names:?}");
+        assert_eq!(image::image_dimensions(dir.join("a.png")).unwrap(), (5, 5), "untouched");
+        assert_eq!(image::image_dimensions(dir.join("a (1).png")).unwrap(), (40, 30));
+        assert_eq!(image::image_dimensions(dir.join("b.png")).unwrap(), (31, 77));
+        assert!(!dir.join("sub/d.png").exists(), "excluded file not converted");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    pub(super) fn batch_convert_skip_policy_and_lossy_webp(app: &tauri::App) {
+        use crate::converter::ImageFormat;
+        let dir = temp("convert_skip");
+        let out = temp("convert_out");
+        save(&gradient(64, 48), &dir.join("p.png"), ImageFormat::Png);
+        save(&gradient(64, 48), &dir.join("q.jpg"), ImageFormat::Jpeg);
+        save(&gradient(8, 8), &out.join("p.webp"), ImageFormat::WebP);
+        let state = app.state::<AppState>();
+        let folder = dir.to_string_lossy().to_string();
+        state.allow_read_folder(&folder);
+        let scan = tauri::async_runtime::block_on(scan_folder(folder, false, state.clone())).unwrap();
+        // Output folder must come from the folder picker.
+        let (chan, _) = channel::<BatchProgress>();
+        let mut dto = BatchConvertDto {
+            items: scan.files.iter().map(|f| f.path.clone()).collect(),
+            format: "webp".into(),
+            quality: Some(80),
+            output_folder: Some(out.to_string_lossy().to_string()),
+            conflict: ConflictPolicy::Skip,
+        };
+        assert!(tauri::async_runtime::block_on(batch_convert(dto.clone(), chan, state.clone())).is_err());
+        state.allow_write_folder(&out.to_string_lossy());
+        let (chan, events) = channel::<BatchProgress>();
+        dto.items.sort();
+        tauri::async_runtime::block_on(batch_convert(dto, chan, state.clone())).unwrap();
+        let ev = events.lock().unwrap();
+        assert!(ev.iter().any(|e| matches!(e, BatchProgress::ItemSkipped { current, .. } if current.ends_with("p.png"))));
+        let q = out.join("q.webp");
+        assert!(q.exists());
+        let bytes = std::fs::read(&q).unwrap();
+        assert_eq!(&bytes[12..16], b"VP8 ", "quality 80 must be lossy VP8, not VP8L");
+        assert_eq!(image::image_dimensions(out.join("p.webp")).unwrap(), (8, 8), "skipped file untouched");
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&out);
+    }
+
+    pub(super) fn batch_upscale_keeps_each_aspect_ratio(app: &tauri::App) {
+        use crate::converter::ImageFormat;
+        let dir = temp("upscale_ratio");
+        let tall = dir.join("tall.png");
+        let wide = dir.join("wide.jpg");
+        let square = dir.join("square.webp");
+        save(&gradient(30, 50), &tall, ImageFormat::Png);
+        save(&gradient(64, 16), &wide, ImageFormat::Jpeg);
+        save(&gradient(25, 25), &square, ImageFormat::WebP);
+        let state = app.state::<AppState>();
+        let folder = dir.to_string_lossy().to_string();
+        state.allow_read_folder(&folder);
+        let scan = tauri::async_runtime::block_on(scan_folder(folder, false, state.clone())).unwrap();
+        let items = scan
+            .files
+            .iter()
+            .map(|f| BatchItemDto {
+                input_path: f.path.clone(),
+                output_path: Some(
+                    dir.join(format!("{}_2x.png", Path::new(&f.name).file_stem().unwrap().to_string_lossy()))
+                        .to_string_lossy()
+                        .to_string(),
+                ),
+            })
+            .collect();
+        let (chan, events) = channel::<BatchProgress>();
+        let dto = BatchUpscaleDto {
+            items,
+            backend: "cpu".into(),
+            algorithm: "Lanczos3".into(),
+            keep_aspect_ratio: false,
+            target_width: 0,
+            target_height: 0,
+            quality: None,
+            size: Some(SizeSpec::Scale { factor: 2.0 }),
+            conflict: ConflictPolicy::Rename,
+        };
+        tauri::async_runtime::block_on(batch_upscale(dto, chan, state.clone(), app.handle().clone()))
+            .unwrap();
+        let ev = events.lock().unwrap();
+        assert!(matches!(ev.last(), Some(BatchProgress::Completed { successes: 3, failures: 0, .. })), "{ev:?}");
+        assert_eq!(image::image_dimensions(dir.join("tall_2x.png")).unwrap(), (60, 100));
+        assert_eq!(image::image_dimensions(dir.join("wide_2x.png")).unwrap(), (128, 32));
+        assert_eq!(image::image_dimensions(dir.join("square_2x.png")).unwrap(), (50, 50));
+        drop(ev);
+
+        // Long-edge mode on the same files, into a picked output folder.
+        let out = temp("upscale_out");
+        state.allow_write_folder(&out.to_string_lossy());
+        let items = vec![BatchItemDto {
+            input_path: tall.to_string_lossy().to_string(),
+            output_path: Some(out.join("tall_long.png").to_string_lossy().to_string()),
+        }];
+        let (chan, _) = channel::<BatchProgress>();
+        let dto = BatchUpscaleDto {
+            items,
+            backend: "cpu".into(),
+            algorithm: "Lanczos3".into(),
+            keep_aspect_ratio: false,
+            target_width: 0,
+            target_height: 0,
+            quality: None,
+            size: Some(SizeSpec::LongEdge { px: 200 }),
+            conflict: ConflictPolicy::Rename,
+        };
+        tauri::async_runtime::block_on(batch_upscale(dto, chan, state.clone(), app.handle().clone()))
+            .unwrap();
+        assert_eq!(image::image_dimensions(out.join("tall_long.png")).unwrap(), (120, 200));
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&out);
+    }
+
+    pub(super) fn single_upscale_scale_mode_and_conflict_rename(app: &tauri::App) {
+        use crate::converter::ImageFormat;
+        let dir = temp("single");
+        let src = dir.join("photo.png");
+        save(&gradient(40, 30), &src, ImageFormat::Png);
+        let out = dir.join("photo_3x.png");
+        save(&gradient(2, 2), &out, ImageFormat::Png);
+        let state = app.state::<AppState>();
+        state.allow_read(&src.to_string_lossy());
+        let (chan, events) = channel::<UpscaleProgress>();
+        let job = UpscaleJobDto {
+            input_path: src.to_string_lossy().to_string(),
+            output_path: out.to_string_lossy().to_string(),
+            backend: "cpu".into(),
+            algorithm: "Lanczos3".into(),
+            target_width: 0,
+            target_height: 0,
+            jpeg_quality: None,
+            overwrite: false,
+            size: Some(SizeSpec::Scale { factor: 3.0 }),
+            conflict: Some(ConflictPolicy::Rename),
+        };
+        let result = tauri::async_runtime::block_on(upscale(job, chan, state.clone(), app.handle().clone()))
+            .unwrap();
+        assert_eq!((result.width, result.height), (120, 90));
+        assert_eq!((result.source_width, result.source_height), (40, 30));
+        assert!(result.output_path.ends_with("photo_3x (1).png"), "{}", result.output_path);
+        assert_eq!(image::image_dimensions(&out).unwrap(), (2, 2), "existing file untouched");
+        assert!(events.lock().unwrap().iter().any(|e| matches!(e, UpscaleProgress::Completed { .. })));
+
+        // Too large: clear error, nothing written.
+        let (chan, _) = channel::<UpscaleProgress>();
+        let job = UpscaleJobDto {
+            input_path: src.to_string_lossy().to_string(),
+            output_path: dir.join("huge.png").to_string_lossy().to_string(),
+            backend: "cpu".into(),
+            algorithm: "Lanczos3".into(),
+            target_width: 0,
+            target_height: 0,
+            jpeg_quality: None,
+            overwrite: false,
+            size: Some(SizeSpec::Width { px: 9000 }),
+            conflict: Some(ConflictPolicy::Rename),
+        };
+        let err = tauri::async_runtime::block_on(upscale(job, chan, state.clone(), app.handle().clone()))
+            .unwrap_err();
+        assert!(err.contains("8192"), "{err}");
+        assert!(!dir.join("huge.png").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn compare_regions_crop_same_area() {
+        let src = gradient(100, 50);
+        let out = src.resize_exact(400, 200, image::imageops::FilterType::Nearest);
+        let (before, after, x, y, size) = compare_regions(&src, &out, 0.5, 0.5, 80);
+        assert_eq!(size, 80);
+        assert_eq!((x, y), (160, 60));
+        assert_eq!(before.dimensions(), (80, 80));
+        assert_eq!(after.dimensions(), (80, 80));
+        // Nearest upscale of the same area must match the nearest output crop.
+        use image::GenericImageView;
+        assert_eq!(before.get_pixel(0, 0), after.get_pixel(0, 0));
+        // Edge: crop clamps inside the image.
+        let (_, _, x, y, _) = compare_regions(&src, &out, 1.0, 1.0, 80);
+        assert_eq!((x, y), (320, 120));
+    }
 }

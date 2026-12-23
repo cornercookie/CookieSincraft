@@ -19,4 +19,7 @@ ENV SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt CARGO_HTTP_CAINFO=/etc/ssl/
 ENV RUSTUP_HOME=/opt/rustup CARGO_HOME=/opt/cargo PATH=/opt/cargo/bin:$PATH
 RUN curl -fsSL --retry 3 https://nodejs.org/dist/v22.12.0/node-v22.12.0-linux-x64.tar.xz | tar -xJ -C /opt \
  && ln -s /opt/node-v22.12.0-linux-x64/bin/* /usr/local/bin/
+# UI screenshots (tools/ui/snap.py drives a WebKitGTK view under Xvfb).
+RUN apt-get update && apt-get install -y --no-install-recommends python3-gi python3-gi-cairo gir1.2-webkit2-4.1 gir1.2-gtk-3.0 fonts-noto-cjk fonts-noto-color-emoji \
+    && rm -rf /var/lib/apt/lists/*
 WORKDIR /work

@@ -1,0 +1,17 @@
+[
+  {"wait": 1200, "shot": "01-upscale-empty.png"},
+  {"js": "document.getElementById('upDrop').click()", "wait": 900, "shot": "02-upscale-loaded.png"},
+  {"js": "document.querySelectorAll('#upOptions .algo')[1].click(); document.querySelectorAll('#upOptions .chip')[2].click()", "wait": 500},
+  {"js": "document.getElementById('upStart').click()", "wait": 2600, "shot": "03-upscale-done.png"},
+  {"js": "document.querySelector('.content').scrollTop=0; document.getElementById('page-upscale').scrollTop=9999", "wait": 600, "shot": "04-upscale-compare.png"},
+  {"js": "document.querySelector('[data-page=batch-convert]').click()", "wait": 700, "shot": "05-batch-convert-empty.png"},
+  {"js": "document.querySelector('#bc .folder-pick .btn').click()", "wait": 1000, "shot": "06-batch-convert-list.png"},
+  {"js": "document.querySelectorAll('#bc .file-row .cbox')[1].click(); document.querySelectorAll('#bc .fmt')[0].click()", "wait": 500, "shot": "07-batch-convert-exclude.png"},
+  {"js": "document.querySelector('#bc .btn-hero').click()", "wait": 2600, "shot": "08-batch-convert-done.png"},
+  {"js": "document.querySelector('[data-page=batch-upscale]').click()", "wait": 600},
+  {"js": "document.querySelector('#bu .folder-pick .btn').click()", "wait": 1000, "shot": "09-batch-upscale-list.png"},
+  {"js": "document.querySelector('[data-page=convert]').click()", "wait": 600, "shot": "10-convert-empty.png"},
+  {"js": "document.getElementById('cvDrop').click()", "wait": 800},
+  {"js": "document.querySelectorAll('#cvFormats .fmt')[2].click(); document.getElementById('cvStart').click()", "wait": 1500, "shot": "11-convert-done.png"},
+  {"js": "document.querySelector('[data-page=settings]').click()", "wait": 700, "shot": "12-settings.png"}
+]

@@ -2,7 +2,7 @@
 
 use tauri::Manager;
 
-#[cfg(all(test, windows))]
+#[cfg(test)]
 mod batch_test;
 mod commands;
 mod converter;
@@ -12,9 +12,10 @@ mod settings;
 mod upscaler;
 
 use crate::commands::{
-    add_recent_file, batch_upscale, cancel_job, check_path_exists, convert_image, export_image,
-    load_image, load_image_from_base64, select_image, select_multiple_images, select_output_folder,
-    select_save_path, upscale, AppState,
+    add_recent_file, batch_convert, batch_upscale, cancel_job, check_path_exists, compare_crop,
+    convert_image, export_image, load_image, load_image_from_base64, scan_folder, select_image,
+    select_input_folder, select_multiple_images, select_output_folder, select_save_path, upscale,
+    AppState,
 };
 use crate::settings::{read_settings, write_settings};
 
@@ -42,6 +43,10 @@ fn main() {
             add_recent_file,
             batch_upscale,
             check_path_exists,
+            select_input_folder,
+            scan_folder,
+            batch_convert,
+            compare_crop,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

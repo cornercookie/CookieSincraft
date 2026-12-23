@@ -46,7 +46,7 @@ impl Default for Settings {
             quality: 85,
             output_folder: None,
             keep_aspect_ratio: false,
-            filename_template: "{name}_upscaled_{scale}x.{ext}".to_string(),
+            filename_template: DEFAULT_FILENAME_TEMPLATE.to_string(),
             recent_files: Vec::new(),
         }
     }
@@ -64,6 +64,51 @@ impl Default for RecentStore {
             recent_files: Vec::new(),
         }
     }
+}
+
+/// Default output name for upscaled images. `{size}` renders the chosen
+/// size, e.g. `2x`, `w1920`, `h1080` or `long3840` (task #5).
+pub const DEFAULT_FILENAME_TEMPLATE: &str = "{name}_upscaled_{size}.{ext}";
+/// Default template before task #5; `{scale}` was the target width.
+const LEGACY_FILENAME_TEMPLATE: &str = "{name}_upscaled_{scale}x.{ext}";
+
+/// Backend-only record of the output folder the user picked with the native
+/// folder picker, so the grant survives a restart without trusting the
+/// webview-writable `settings.json`.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+struct TrustedFolders {
+    output_folder: Option<String>,
+}
+
+fn trusted_folders_path(app: &AppHandle) -> Result<PathBuf, String> {
+    let config_dir = app
+        .path()
+        .app_config_dir()
+        .map_err(|e| format!("failed to resolve app config dir: {e}"))?;
+    std::fs::create_dir_all(&config_dir)
+        .map_err(|e| format!("failed to create config dir: {e}"))?;
+    Ok(config_dir.join("trusted-folders.json"))
+}
+
+/// Record `folder` as the picker-chosen output folder (called only by the
+/// native folder picker command).
+pub fn persist_trusted_output_folder(app: &AppHandle, folder: &str) -> Result<(), String> {
+    let path = trusted_folders_path(app)?;
+    atomic_write_json(
+        &path,
+        &TrustedFolders {
+            output_folder: Some(folder.to_string()),
+        },
+    )
+}
+
+/// The picker-chosen output folder from a previous session, if any.
+pub fn trusted_output_folder(app: &AppHandle) -> Option<String> {
+    let path = trusted_folders_path(app).ok()?;
+    let content = std::fs::read_to_string(path).ok()?;
+    serde_json::from_str::<TrustedFolders>(&content)
+        .ok()?
+        .output_folder
 }
 
 /// Maximum number of recent files to retain (newest first, evict tail).
@@ -160,6 +205,21 @@ fn push_recent_file(store: &mut RecentStore, path: &str) {
 pub fn read_settings(app: AppHandle) -> Result<Settings, String> {
     let path = settings_path(&app)?;
     let mut settings = read_settings_file(&path);
+    if settings.filename_template == LEGACY_FILENAME_TEMPLATE {
+        settings.filename_template = DEFAULT_FILENAME_TEMPLATE.to_string();
+    }
+    // Re-grant the output folder only when it matches the backend-only record
+    // written by the native folder picker (task #5: the grant used to be lost
+    // on restart, so a saved output folder failed with "access denied").
+    if let Some(folder) = settings.output_folder.clone() {
+        if trusted_output_folder(&app).as_deref() == Some(folder.as_str()) {
+            if let Some(state) = app.try_state::<crate::commands::AppState>() {
+                state.allow_write_folder(&folder);
+            }
+        } else {
+            settings.output_folder = None;
+        }
+    }
     // Overlay canonical recent files for display (backend-only source of truth).
     if let Ok(store) = recent_store_path(&app) {
         if let Ok(content) = std::fs::read_to_string(&store) {

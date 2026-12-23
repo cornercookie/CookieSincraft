@@ -44,6 +44,9 @@ pub struct ImageMeta {
     pub format: String,
     /// Base64-encoded PNG preview for the frontend to display directly.
     pub preview: String,
+    /// File size in bytes (0 when unknown).
+    #[serde(default)]
+    pub file_size: u64,
 }
 
 /// Result of loading an image from base64 (R1: drag-and-drop).
@@ -55,6 +58,38 @@ pub struct LoadImageResult {
     pub image_meta: ImageMeta,
 }
 
+/// How the output size is chosen. Every mode keeps the source aspect ratio
+/// (task #5: fixed 16:9 targets stretched non-16:9 images).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+#[serde(tag = "mode", rename_all = "snake_case")]
+pub enum SizeSpec {
+    /// Multiply both sides by `factor` (1.0..=8.0).
+    Scale { factor: f64 },
+    /// Output width in pixels; height follows the ratio.
+    Width { px: u32 },
+    /// Output height in pixels; width follows the ratio.
+    Height { px: u32 },
+    /// Longer side in pixels.
+    LongEdge { px: u32 },
+    /// Shorter side in pixels (legacy "keep aspect ratio" behaviour).
+    ShortEdge { px: u32 },
+    /// Largest size that fits inside `width` x `height`.
+    Fit { width: u32, height: u32 },
+}
+
+/// What to do when the output file already exists.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ConflictPolicy {
+    /// Write `name (1).ext`, `name (2).ext`, ... (default).
+    #[default]
+    Rename,
+    /// Leave the existing file and skip this item.
+    Skip,
+    /// Replace the existing file (never the source itself).
+    Overwrite,
+}
+
 /// Payload for the `upscale` command.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UpscaleJobDto {
@@ -62,12 +97,23 @@ pub struct UpscaleJobDto {
     pub output_path: String,
     pub backend: String,
     pub algorithm: String,
+    /// Explicit target size (legacy). Ignored when `size` is given.
+    #[serde(default)]
     pub target_width: u32,
+    #[serde(default)]
     pub target_height: u32,
     pub jpeg_quality: Option<u8>,
     /// Whether an existing output file may be replaced. When `false`, an
     /// existing output is never clobbered (R2: no silent overwrite).
+    #[serde(default)]
     pub overwrite: bool,
+    /// Aspect-preserving size rule, resolved after decoding the source.
+    #[serde(default)]
+    pub size: Option<SizeSpec>,
+    /// When set, the backend resolves an existing output itself (overrides
+    /// `overwrite`).
+    #[serde(default)]
+    pub conflict: Option<ConflictPolicy>,
 }
 
 /// Result of the `upscale` command.
@@ -83,6 +129,13 @@ pub struct UpscaleResultDto {
     /// Base64-encoded PNG preview of the upscaled result (R3).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub preview: Option<String>,
+    /// Source size and file sizes for the result summary.
+    #[serde(default)]
+    pub source_width: u32,
+    #[serde(default)]
+    pub source_height: u32,
+    #[serde(default)]
+    pub output_bytes: u64,
 }
 
 /// Progress event sent via Channel during upscale.
@@ -123,10 +176,86 @@ pub struct BatchUpscaleDto {
     pub items: Vec<BatchItemDto>,
     pub backend: String,
     pub algorithm: String,
+    #[serde(default)]
     pub keep_aspect_ratio: bool,
+    #[serde(default)]
     pub target_width: u32,
+    #[serde(default)]
     pub target_height: u32,
     pub quality: Option<u8>,
+    /// Aspect-preserving size rule applied to each image (task #5).
+    #[serde(default)]
+    pub size: Option<SizeSpec>,
+    #[serde(default)]
+    pub conflict: ConflictPolicy,
+}
+
+/// Payload for the `batch_convert` command (task #5).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BatchConvertDto {
+    /// Input paths (from `scan_folder` or the multi-file picker).
+    pub items: Vec<String>,
+    /// Target format: png, jpg, webp, gif, tiff, bmp, ico or pnm.
+    pub format: String,
+    /// JPEG 50-100; WebP 1-100 (100 = lossless). Ignored by other formats.
+    pub quality: Option<u8>,
+    /// Picker-chosen folder; `None` writes next to each source.
+    #[serde(default)]
+    pub output_folder: Option<String>,
+    #[serde(default)]
+    pub conflict: ConflictPolicy,
+}
+
+/// Extra numbers for a finished batch item.
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+pub struct BatchItemInfo {
+    pub input_bytes: u64,
+    pub output_bytes: u64,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// One image found by `scan_folder`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ScannedFile {
+    pub path: String,
+    pub name: String,
+    /// Path relative to the scanned folder, `/`-separated.
+    pub relative: String,
+    /// Normalised format key: png, jpg, webp, gif, tiff, bmp, ico, pnm, tga, qoi.
+    pub format: String,
+    pub size: u64,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+}
+
+/// Result of `scan_folder`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ScanResult {
+    pub folder: String,
+    pub files: Vec<ScannedFile>,
+    /// True when the scan stopped at the file limit.
+    pub truncated: bool,
+}
+
+/// Result of `convert_image`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ConvertResultDto {
+    pub output_path: String,
+    pub input_bytes: u64,
+    pub output_bytes: u64,
+}
+
+/// Result of `compare_crop`: the same region before and after upscaling.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CompareCropDto {
+    /// Source pixels of the region, enlarged with nearest neighbour.
+    pub before: String,
+    /// Upscaled output pixels of the region at 1:1.
+    pub after: String,
+    pub x: u32,
+    pub y: u32,
+    pub size: u32,
 }
 
 /// Result of the `batch_upscale` command.
@@ -156,6 +285,15 @@ pub enum BatchProgress {
         total: usize,
         current: String,
         output_path: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        info: Option<BatchItemInfo>,
+    },
+    ItemSkipped {
+        batch_id: String,
+        done: usize,
+        total: usize,
+        current: String,
+        reason: String,
     },
     ItemFailed {
         batch_id: String,
@@ -199,6 +337,9 @@ pub struct AppState {
     allowed_reads: Mutex<HashSet<String>>,
     /// Output folders explicitly selected by the user (folder picker).
     allowed_write_folders: Mutex<HashSet<String>>,
+    /// Input folders selected with the folder picker (folder batch, task #5).
+    /// Only `scan_folder` uses these; it grants read on each listed image.
+    allowed_read_folders: Mutex<HashSet<String>>,
     /// Individual save-file paths explicitly granted write (save dialog).
     allowed_writes: Mutex<HashSet<String>>,
     running_jobs: Mutex<HashMap<String, Arc<PublicationGate>>>,
@@ -237,6 +378,7 @@ impl AppState {
         Self {
             allowed_reads: Mutex::new(HashSet::new()),
             allowed_write_folders: Mutex::new(HashSet::new()),
+            allowed_read_folders: Mutex::new(HashSet::new()),
             allowed_writes: Mutex::new(HashSet::new()),
             running_jobs: Mutex::new(HashMap::new()),
             path_check_count: AtomicU32::new(0),
@@ -343,6 +485,28 @@ impl AppState {
             .insert(path.to_string());
     }
 
+    /// Authorize an input folder for scanning (folder picker).
+    pub fn allow_read_folder(&self, path: &str) {
+        self.allowed_read_folders
+            .lock()
+            .unwrap()
+            .insert(path.to_string());
+    }
+
+    pub fn check_read_folder(&self, path: &str) -> Result<(), String> {
+        if self.allowed_read_folders.lock().unwrap().contains(path) {
+            Ok(())
+        } else {
+            Err(format!(
+                "access denied: folder '{path}' was not selected through a folder dialog"
+            ))
+        }
+    }
+
+    pub fn is_write_folder_allowed(&self, path: &str) -> bool {
+        self.allowed_write_folders.lock().unwrap().contains(path)
+    }
+
     /// Authorize a single save-file path for writing (save dialog).
     pub fn allow_write_file(&self, path: &str) {
         self.allowed_writes.lock().unwrap().insert(path.to_string());
@@ -441,12 +605,13 @@ impl Drop for AppState {
     }
 }
 
-#[cfg(all(test, windows))]
+#[cfg(test)]
 impl AppState {
     pub(crate) fn isolated_for_tests() -> Self {
         Self {
             allowed_reads: Mutex::new(HashSet::new()),
             allowed_write_folders: Mutex::new(HashSet::new()),
+            allowed_read_folders: Mutex::new(HashSet::new()),
             allowed_writes: Mutex::new(HashSet::new()),
             running_jobs: Mutex::new(HashMap::new()),
             path_check_count: AtomicU32::new(0),
@@ -649,6 +814,197 @@ pub fn validate_dimensions(width: u32, height: u32) -> Result<(), String> {
     Ok(())
 }
 
+/// Resolve an aspect-preserving output size for a `src_w` x `src_h` image.
+///
+/// The result always keeps the source ratio (rounded to whole pixels) and is
+/// checked against [`validate_dimensions`].
+pub fn compute_target_size(src_w: u32, src_h: u32, spec: SizeSpec) -> Result<(u32, u32), String> {
+    if src_w == 0 || src_h == 0 {
+        return Err("source image is empty".to_string());
+    }
+    let (w, h) = (src_w as f64, src_h as f64);
+    let scale = match spec {
+        SizeSpec::Scale { factor } => {
+            if !(factor.is_finite() && (1.0..=8.0).contains(&factor)) {
+                return Err(format!("放大倍率 {factor} 不在 1–8 之間"));
+            }
+            factor
+        }
+        SizeSpec::Width { px } => px as f64 / w,
+        SizeSpec::Height { px } => px as f64 / h,
+        SizeSpec::LongEdge { px } => px as f64 / w.max(h),
+        SizeSpec::ShortEdge { px } => px as f64 / w.min(h),
+        SizeSpec::Fit { width, height } => (width as f64 / w).min(height as f64 / h),
+    };
+    if !(scale.is_finite() && scale > 0.0) {
+        return Err("目標尺寸必須大於 0".to_string());
+    }
+    let mut out_w = ((w * scale).round() as u32).max(1);
+    let mut out_h = ((h * scale).round() as u32).max(1);
+    // Keep the side the user typed exact.
+    match spec {
+        SizeSpec::Width { px } => out_w = px,
+        SizeSpec::Height { px } => out_h = px,
+        _ => {}
+    }
+    if out_w > MAX_OUTPUT_DIM || out_h > MAX_OUTPUT_DIM {
+        return Err(format!(
+            "輸出尺寸 {out_w}×{out_h} 超過單邊 {MAX_OUTPUT_DIM} 像素的上限，請降低倍率或目標尺寸"
+        ));
+    }
+    validate_dimensions(out_w, out_h)?;
+    Ok((out_w, out_h))
+}
+
+/// Apply `policy` to `path`. Returns `None` to skip, otherwise the path to
+/// write and whether replacing an existing file is allowed. The source file
+/// itself is never replaced: such a target is always renamed.
+pub fn resolve_conflict(
+    input: &Path,
+    path: &Path,
+    policy: ConflictPolicy,
+) -> Result<Option<(PathBuf, bool)>, String> {
+    let hits_source = same_file(input, path);
+    let exists = path.exists();
+    if !exists && !hits_source {
+        return Ok(Some((path.to_path_buf(), false)));
+    }
+    match policy {
+        ConflictPolicy::Overwrite if !hits_source => Ok(Some((path.to_path_buf(), true))),
+        ConflictPolicy::Skip if !hits_source => Ok(None),
+        _ => {
+            let parent = path.parent().unwrap_or_else(|| Path::new("."));
+            let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("output");
+            let ext = path.extension().and_then(|s| s.to_str());
+            for n in 1..10_000 {
+                let name = match ext {
+                    Some(e) => format!("{stem} ({n}).{e}"),
+                    None => format!("{stem} ({n})"),
+                };
+                let candidate = parent.join(name);
+                if !candidate.exists() {
+                    return Ok(Some((candidate, false)));
+                }
+            }
+            Err(format!("無法為 {} 找到可用的新檔名", path.display()))
+        }
+    }
+}
+
+/// Normalised format key for an extension, or `None` when not an image we read.
+pub fn format_key_for_ext(ext: &str) -> Option<&'static str> {
+    Some(match ext.to_ascii_lowercase().as_str() {
+        "png" => "png",
+        "jpg" | "jpeg" | "jfif" | "jpe" => "jpg",
+        "webp" => "webp",
+        "gif" => "gif",
+        "tif" | "tiff" => "tiff",
+        "bmp" => "bmp",
+        "ico" => "ico",
+        "pnm" | "pbm" | "pgm" | "ppm" | "pam" => "pnm",
+        "tga" => "tga",
+        "qoi" => "qoi",
+        _ => return None,
+    })
+}
+
+/// Output extension for a target format key.
+fn ext_for_format(format: &str) -> Result<&'static str, String> {
+    Ok(match parse_image_format(format)? {
+        ImageFormat::Png => "png",
+        ImageFormat::Jpeg => "jpg",
+        ImageFormat::WebP => "webp",
+        ImageFormat::Gif => "gif",
+        ImageFormat::Tiff => "tiff",
+        ImageFormat::Bmp => "bmp",
+        ImageFormat::Ico => "ico",
+        ImageFormat::Pnm => "ppm",
+    })
+}
+
+/// Read only the header to get an image's size.
+pub fn probe_dimensions(path: &Path) -> Option<(u32, u32)> {
+    if let Ok(reader) = image::io::Reader::open(path).and_then(|r| r.with_guessed_format()) {
+        if let Ok(dims) = reader.into_dimensions() {
+            return Some(dims);
+        }
+    }
+    let file = std::fs::File::open(path).ok()?;
+    let decoder = image_webp::WebPDecoder::new(std::io::BufReader::new(file)).ok()?;
+    Some(decoder.dimensions())
+}
+
+/// Maximum number of images `scan_folder` returns.
+pub const MAX_SCAN_FILES: usize = 20_000;
+const MAX_SCAN_DEPTH: usize = 16;
+
+/// List the images in `root` (optionally recursive). Symbolic links are not
+/// followed, so a scan cannot leave the chosen folder.
+pub fn scan_images(root: &Path, recursive: bool) -> (Vec<ScannedFile>, bool) {
+    let mut files = Vec::new();
+    let mut truncated = false;
+    let mut stack = vec![(root.to_path_buf(), 0usize)];
+    while let Some((dir, depth)) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        let mut entries: Vec<_> = entries.flatten().collect();
+        entries.sort_by_key(|e| e.file_name());
+        for entry in entries {
+            let Ok(kind) = entry.file_type() else { continue };
+            let path = entry.path();
+            if kind.is_symlink() {
+                continue;
+            }
+            if kind.is_dir() {
+                if recursive && depth + 1 < MAX_SCAN_DEPTH {
+                    stack.push((path, depth + 1));
+                }
+                continue;
+            }
+            if !kind.is_file() {
+                continue;
+            }
+            let Some(format) = path
+                .extension()
+                .and_then(|e| e.to_str())
+                .and_then(format_key_for_ext)
+            else {
+                continue;
+            };
+            if files.len() >= MAX_SCAN_FILES {
+                truncated = true;
+                break;
+            }
+            let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
+            let dims = probe_dimensions(&path);
+            let relative = path
+                .strip_prefix(root)
+                .unwrap_or(&path)
+                .to_string_lossy()
+                .replace('\\', "/");
+            files.push(ScannedFile {
+                name: entry.file_name().to_string_lossy().to_string(),
+                path: path.to_string_lossy().to_string(),
+                relative,
+                format: format.to_string(),
+                size,
+                width: dims.map(|d| d.0),
+                height: dims.map(|d| d.1),
+            });
+        }
+        if truncated {
+            break;
+        }
+    }
+    files.sort_by(|a, b| a.relative.to_lowercase().cmp(&b.relative.to_lowercase()));
+    (files, truncated)
+}
+
+fn file_len(path: &Path) -> u64 {
+    std::fs::metadata(path).map(|m| m.len()).unwrap_or(0)
+}
+
 fn parse_backend(value: &str) -> Result<Backend, String> {
     match value.trim().to_lowercase().as_str() {
         "cpu" => Ok(Backend::Cpu),
@@ -765,9 +1121,8 @@ pub fn load_image(
     state.check_read(&path)?;
     let image = Converter::load_image(PathBuf::from(&path).as_path()).map_err(|e| e.to_string())?;
     let (width, height) = image.dimensions();
-
-    // Validate input image dimensions against limits (R5)
-    validate_dimensions(width, height)?;
+    // Input size is bounded by the decoder (16384 / 512 MiB). The output limit
+    // is no longer applied here, so large photos can still be converted.
 
     let format = format_from_path(std::path::Path::new(&path));
     let preview = image_to_base64_preview(&image);
@@ -776,6 +1131,7 @@ pub fn load_image(
         height,
         format,
         preview,
+        file_size: file_len(Path::new(&path)),
     })
 }
 
@@ -917,6 +1273,7 @@ pub fn load_image_from_base64(
             height,
             format,
             preview,
+            file_size: file_len(&temp_path),
         },
     })
 }
@@ -1013,13 +1370,300 @@ pub fn select_save_path(
 /// The selected path is added to the write allowlist so it can be used as
 /// the output folder for settings persistence and batch upscale.
 #[tauri::command]
-pub fn select_output_folder(state: State<'_, AppState>) -> Result<Option<String>, String> {
+pub fn select_output_folder(
+    remember: Option<bool>,
+    state: State<'_, AppState>,
+    app: AppHandle,
+) -> Result<Option<String>, String> {
     let selected = FileDialog::new().pick_folder();
     if let Some(ref path) = selected {
         let path_str = path.to_string_lossy().to_string();
         state.allow_write_folder(&path_str);
+        // Remember the picker grant across restarts when it becomes the
+        // default output folder (settings.json alone is never trusted).
+        if remember.unwrap_or(true) {
+            if let Err(e) = crate::settings::persist_trusted_output_folder(&app, &path_str) {
+                warn!("persist trusted output folder failed: {e}");
+            }
+        }
     }
     Ok(selected.map(|p| p.to_string_lossy().to_string()))
+}
+
+/// Open a native folder picker for an input folder (folder batch, task #5).
+/// The folder is granted for `scan_folder` only.
+#[tauri::command]
+pub fn select_input_folder(state: State<'_, AppState>) -> Result<Option<String>, String> {
+    let selected = FileDialog::new().pick_folder();
+    if let Some(ref path) = selected {
+        state.allow_read_folder(&path.to_string_lossy());
+    }
+    Ok(selected.map(|p| p.to_string_lossy().to_string()))
+}
+
+/// List the images inside a picker-chosen folder and grant read access to
+/// each one, so the user can review them before a batch job.
+#[tauri::command]
+pub async fn scan_folder(
+    folder: String,
+    recursive: bool,
+    state: State<'_, AppState>,
+) -> Result<ScanResult, String> {
+    state.check_read_folder(&folder)?;
+    let root = PathBuf::from(&folder);
+    let (files, truncated) = tokio::task::spawn_blocking(move || scan_images(&root, recursive))
+        .await
+        .map_err(|e| format!("scan failed: {e}"))?;
+    for f in &files {
+        state.allow_read(&f.path);
+    }
+    Ok(ScanResult {
+        folder,
+        files,
+        truncated,
+    })
+}
+
+/// Convert one file for `batch_convert`: returns the written path and info,
+/// or `Ok(None)` when the conflict policy skipped it.
+pub fn convert_one(
+    input: &Path,
+    output_dir: &Path,
+    format: &str,
+    quality: Option<u8>,
+    conflict: ConflictPolicy,
+    gate: Option<&PublicationGate>,
+) -> Result<Option<(PathBuf, BatchItemInfo)>, String> {
+    let ext = ext_for_format(format)?;
+    let image_format = parse_image_format(format)?;
+    let stem = input
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .ok_or_else(|| "invalid file name".to_string())?;
+    let wanted = output_dir.join(format!("{stem}.{ext}"));
+    let Some((output, overwrite)) = resolve_conflict(input, &wanted, conflict)? else {
+        return Ok(None);
+    };
+    let image = Converter::load_image(input).map_err(|e| e.to_string())?;
+    // JPEG keeps the 50-100 range; WebP takes 1-100.
+    let quality = match (image_format, quality) {
+        (ImageFormat::Jpeg, Some(q)) => Some(q.clamp(50, 100)),
+        (_, q) => q,
+    };
+    Converter::save_image_with_cancel(&image, &output, image_format, quality, overwrite, gate)
+        .map_err(|e| e.to_string())?;
+    let (width, height) = image::image_dimensions(&output)
+        .ok()
+        .or_else(|| probe_dimensions(&output))
+        .unwrap_or_else(|| image.dimensions());
+    Ok(Some((
+        output.clone(),
+        BatchItemInfo {
+            input_bytes: file_len(input),
+            output_bytes: file_len(&output),
+            width,
+            height,
+        },
+    )))
+}
+
+/// Convert many images to one format (folder batch convert, task #5).
+/// One item failing does not stop the batch; cancellation is honoured
+/// between items and before each file is published.
+#[tauri::command]
+pub async fn batch_convert(
+    dto: BatchConvertDto,
+    on_event: Channel<BatchProgress>,
+    state: State<'_, AppState>,
+) -> Result<BatchUpscaleResultDto, String> {
+    let total = dto.items.len();
+    if total == 0 {
+        return Err("no items to process".to_string());
+    }
+    ext_for_format(&dto.format)?;
+    for item in &dto.items {
+        state.check_read(item)?;
+    }
+    if let Some(folder) = &dto.output_folder {
+        if !state.is_write_folder_allowed(folder) {
+            return Err(format!(
+                "access denied: output folder '{folder}' was not selected through a folder dialog"
+            ));
+        }
+    }
+    let batch_id = next_job_id();
+    let gate = state
+        .start_job(&batch_id)
+        .ok_or("another job is running".to_string())?;
+    let cancel = gate.cancel_token();
+    let _job_guard = JobGuard {
+        state: &state,
+        job_id: batch_id.clone(),
+    };
+    let _ = on_event.send(BatchProgress::Started {
+        batch_id: batch_id.clone(),
+        total,
+    });
+    let (mut successes, mut failures, mut skipped) = (0usize, 0usize, 0usize);
+    for (index, item) in dto.items.iter().enumerate() {
+        if cancel.load(Ordering::Relaxed) {
+            let _ = on_event.send(BatchProgress::Cancelled {
+                batch_id: batch_id.clone(),
+            });
+            return Ok(BatchUpscaleResultDto { batch_id, total });
+        }
+        let done = index + 1;
+        let _ = on_event.send(BatchProgress::Progress {
+            batch_id: batch_id.clone(),
+            done: index,
+            total,
+            current: item.clone(),
+        });
+        let input = PathBuf::from(item);
+        let output_dir = match &dto.output_folder {
+            Some(f) => PathBuf::from(f),
+            None => input.parent().map(Path::to_path_buf).unwrap_or_default(),
+        };
+        let probe = output_dir.join("probe.out");
+        if !is_derived_output_allowed(&state, &input, &probe) {
+            failures += 1;
+            let _ = on_event.send(BatchProgress::ItemFailed {
+                batch_id: batch_id.clone(),
+                done,
+                total,
+                current: item.clone(),
+                error: "輸出資料夾未經授權".to_string(),
+            });
+            continue;
+        }
+        let (format, quality, conflict) = (dto.format.clone(), dto.quality, dto.conflict);
+        let gate_item = Arc::clone(&gate);
+        let result = tokio::task::spawn_blocking(move || {
+            convert_one(&input, &output_dir, &format, quality, conflict, Some(gate_item.as_ref()))
+        })
+        .await
+        .map_err(|e| format!("convert task panicked: {e}"))
+        .and_then(|r| r);
+        match result {
+            Ok(Some((output, info))) => {
+                successes += 1;
+                let _ = on_event.send(BatchProgress::ItemCompleted {
+                    batch_id: batch_id.clone(),
+                    done,
+                    total,
+                    current: item.clone(),
+                    output_path: output.to_string_lossy().to_string(),
+                    info: Some(info),
+                });
+            }
+            Ok(None) => {
+                skipped += 1;
+                let _ = on_event.send(BatchProgress::ItemSkipped {
+                    batch_id: batch_id.clone(),
+                    done,
+                    total,
+                    current: item.clone(),
+                    reason: "輸出檔已存在".to_string(),
+                });
+            }
+            Err(error) if cancel.load(Ordering::Relaxed) && error.contains("cancel") => {
+                let _ = on_event.send(BatchProgress::Cancelled {
+                    batch_id: batch_id.clone(),
+                });
+                return Ok(BatchUpscaleResultDto { batch_id, total });
+            }
+            Err(error) => {
+                failures += 1;
+                let _ = on_event.send(BatchProgress::ItemFailed {
+                    batch_id: batch_id.clone(),
+                    done,
+                    total,
+                    current: item.clone(),
+                    error,
+                });
+            }
+        }
+    }
+    if cancel.load(Ordering::Relaxed) && successes + failures + skipped < total {
+        let _ = on_event.send(BatchProgress::Cancelled {
+            batch_id: batch_id.clone(),
+        });
+    } else {
+        let _ = on_event.send(BatchProgress::Completed {
+            batch_id: batch_id.clone(),
+            total,
+            successes,
+            failures,
+        });
+    }
+    Ok(BatchUpscaleResultDto { batch_id, total })
+}
+
+/// Crop the same region from a source and its upscaled output so the UI can
+/// show what upscaling changed at 1:1 (task #5).
+pub fn compare_regions(
+    source: &image::DynamicImage,
+    output: &image::DynamicImage,
+    center_x: f64,
+    center_y: f64,
+    size: u32,
+) -> (image::DynamicImage, image::DynamicImage, u32, u32, u32) {
+    let (ow, oh) = output.dimensions();
+    let (sw, sh) = source.dimensions();
+    let size = size.clamp(32, 1024).min(ow).min(oh).max(1);
+    let cx = (center_x.clamp(0.0, 1.0) * ow as f64) as i64;
+    let cy = (center_y.clamp(0.0, 1.0) * oh as f64) as i64;
+    let x = (cx - size as i64 / 2).clamp(0, (ow - size) as i64) as u32;
+    let y = (cy - size as i64 / 2).clamp(0, (oh - size) as i64) as u32;
+    let after = output.crop_imm(x, y, size, size);
+    let sx = ((x as f64) * sw as f64 / ow as f64).floor() as u32;
+    let sy = ((y as f64) * sh as f64 / oh as f64).floor() as u32;
+    let scw = (((size as f64) * sw as f64 / ow as f64).round() as u32).clamp(1, sw - sx.min(sw - 1));
+    let sch = (((size as f64) * sh as f64 / oh as f64).round() as u32).clamp(1, sh - sy.min(sh - 1));
+    let before = source.crop_imm(sx, sy, scw, sch).resize_exact(
+        size,
+        size,
+        image::imageops::FilterType::Nearest,
+    );
+    (before, after, x, y, size)
+}
+
+fn png_data_url(image: &image::DynamicImage) -> String {
+    let mut buf = Vec::new();
+    image
+        .write_to(&mut Cursor::new(&mut buf), image::ImageOutputFormat::Png)
+        .expect("png encoding infallible");
+    format!(
+        "data:image/png;base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(buf)
+    )
+}
+
+#[tauri::command]
+pub async fn compare_crop(
+    input_path: String,
+    output_path: String,
+    center_x: f64,
+    center_y: f64,
+    size: u32,
+    state: State<'_, AppState>,
+) -> Result<CompareCropDto, String> {
+    state.check_read(&input_path)?;
+    state.check_read(&output_path)?;
+    tokio::task::spawn_blocking(move || {
+        let source = Converter::load_image(Path::new(&input_path)).map_err(|e| e.to_string())?;
+        let output = Converter::load_image(Path::new(&output_path)).map_err(|e| e.to_string())?;
+        let (before, after, x, y, size) = compare_regions(&source, &output, center_x, center_y, size);
+        Ok(CompareCropDto {
+            before: png_data_url(&before),
+            after: png_data_url(&after),
+            x,
+            y,
+            size,
+        })
+    })
+    .await
+    .map_err(|e| format!("compare task panicked: {e}"))?
 }
 
 /// Open a native multi-file picker dialog and return the selected image paths.
@@ -1097,7 +1741,7 @@ async fn execute_upscale(
     state: &AppState,
     app: &AppHandle,
     overwrite: bool,
-    keep_aspect_ratio: bool,
+    size: Option<SizeSpec>,
 ) -> Result<UpscaleResultDto, ExecuteUpscaleError> {
     // Build domain job from DTO
     let mut job = build_job(&job_id, &dto, input_path, output_path, backend, algorithm);
@@ -1156,17 +1800,26 @@ async fn execute_upscale(
         }
         error
     })?;
-    if keep_aspect_ratio {
-        let src_w = image.width() as f64;
-        let src_h = image.height() as f64;
-        let target_w = job.target_width as f64;
-        let target_h = job.target_height as f64;
-        let min_src = src_w.min(src_h);
-        let min_target = target_w.min(target_h);
-        let max_src = src_w.max(src_h);
-        let scale = (min_target / min_src).min(4096.0 / max_src);
-        job.target_width = ((src_w * scale).round() as u32).max(1).min(4096);
-        job.target_height = ((src_h * scale).round() as u32).max(1).min(4096);
+    let (source_width, source_height) = image.dimensions();
+    let sized = match size {
+        Some(spec) => compute_target_size(source_width, source_height, spec),
+        None => validate_dimensions(job.target_width, job.target_height)
+            .map(|_| (job.target_width, job.target_height)),
+    };
+    match sized {
+        Ok((w, h)) => {
+            job.target_width = w;
+            job.target_height = h;
+        }
+        Err(message) => {
+            if let Some(channel) = on_event {
+                let _ = channel.send(UpscaleProgress::Failed {
+                    job_id: job_id.clone(),
+                    error: message.clone(),
+                });
+            }
+            return Err(ExecuteUpscaleError::Failed(message));
+        }
     }
 
     if let Some(channel) = on_event {
@@ -1333,6 +1986,9 @@ async fn execute_upscale(
             used_fallback,
             fallback_reason,
             preview: Some(preview),
+            source_width,
+            source_height,
+            output_bytes: file_len(&job_clone.output_path),
         })
     })
     .await;
@@ -1386,13 +2042,28 @@ pub async fn upscale(
     let backend = parse_backend(&job.backend)?;
     let algorithm = parse_algorithm(&job.algorithm)?;
 
-    // Validate dimensions against limits (R5)
-    validate_dimensions(job.target_width, job.target_height)?;
+    // Validate dimensions against limits (R5). With a size rule the target is
+    // only known after decoding; execute_upscale checks it there.
+    if job.size.is_none() {
+        validate_dimensions(job.target_width, job.target_height)?;
+    }
 
     let input_path = PathBuf::from(&job.input_path);
-    let output_path = PathBuf::from(&job.output_path);
+    let mut output_path = PathBuf::from(&job.output_path);
+    let mut overwrite = job.overwrite;
+    if let Some(policy) = job.conflict {
+        match resolve_conflict(&input_path, &output_path, policy)? {
+            Some((path, replace)) => {
+                output_path = path;
+                overwrite = replace;
+            }
+            None => return Err("輸出檔已存在，已依設定略過".to_string()),
+        }
+    }
+    let mut job = job;
+    job.output_path = output_path.to_string_lossy().to_string();
+    let size = job.size;
     let job_id = next_job_id();
-    let overwrite = job.overwrite;
     // Register the job and obtain its shared cancel token before starting.
     let gate = state
         .start_job(&job_id)
@@ -1414,7 +2085,7 @@ pub async fn upscale(
         &state,
         &app,
         overwrite,
-        false,
+        size,
     )
     .await
     .map_err(|e| e.to_string_error())
@@ -1447,7 +2118,16 @@ pub async fn batch_upscale(
     state: State<'_, AppState>,
     app: AppHandle,
 ) -> Result<BatchUpscaleResultDto, String> {
-    validate_dimensions(dto.target_width, dto.target_height)?;
+    // Size rule: explicit `size`, else the legacy keep-aspect short-edge rule,
+    // else the exact legacy target.
+    let size = dto.size.or_else(|| {
+        dto.keep_aspect_ratio.then(|| SizeSpec::ShortEdge {
+            px: dto.target_width.min(dto.target_height),
+        })
+    });
+    if size.is_none() {
+        validate_dimensions(dto.target_width, dto.target_height)?;
+    }
 
     let batch_id = next_job_id();
     let total = dto.items.len();
@@ -1479,6 +2159,7 @@ pub async fn batch_upscale(
 
     let mut successes = 0usize;
     let mut failures = 0usize;
+    let mut skipped = 0usize;
 
     for (index, item) in dto.items.iter().enumerate() {
         // Honor cancellation at item boundaries via the shared token.
@@ -1507,10 +2188,36 @@ pub async fn batch_upscale(
             return Ok(BatchUpscaleResultDto { batch_id, total });
         }
 
-        let output_path = match &item.output_path {
+        let wanted_output = match &item.output_path {
             Some(p) => PathBuf::from(p),
             None => generate_default_output_path(&item.input_path),
         };
+        let (output_path, item_overwrite) =
+            match resolve_conflict(Path::new(&item.input_path), &wanted_output, dto.conflict) {
+                Ok(Some(found)) => found,
+                Ok(None) => {
+                    let _ = on_event.send(BatchProgress::ItemSkipped {
+                        batch_id: batch_id.clone(),
+                        done,
+                        total,
+                        current: current.clone(),
+                        reason: "輸出檔已存在".to_string(),
+                    });
+                    skipped += 1;
+                    continue;
+                }
+                Err(error) => {
+                    failures += 1;
+                    let _ = on_event.send(BatchProgress::ItemFailed {
+                        batch_id: batch_id.clone(),
+                        done,
+                        total,
+                        current: current.clone(),
+                        error,
+                    });
+                    continue;
+                }
+            };
 
         let backend = match parse_backend(&dto.backend) {
             Ok(b) => b,
@@ -1549,7 +2256,9 @@ pub async fn batch_upscale(
             target_width: dto.target_width,
             target_height: dto.target_height,
             jpeg_quality: dto.quality,
-            overwrite: false, // batch: no silent overwrite; frontend issues incremented names
+            overwrite: item_overwrite,
+            size,
+            conflict: None,
         };
 
         let item_job_id = format!("{batch_id}-item-{index}");
@@ -1564,8 +2273,8 @@ pub async fn batch_upscale(
             gate.clone(),
             &state,
             &app,
-            false, // batch: no silent overwrite
-            dto.keep_aspect_ratio,
+            item_overwrite, // only when the conflict policy is Overwrite
+            size,
         )
         .await
         {
@@ -1577,6 +2286,12 @@ pub async fn batch_upscale(
                     total,
                     current: current.clone(),
                     output_path: result.output_path.clone(),
+                    info: Some(BatchItemInfo {
+                        input_bytes: file_len(Path::new(&item.input_path)),
+                        output_bytes: result.output_bytes,
+                        width: result.width,
+                        height: result.height,
+                    }),
                 });
             }
             Err(crate::commands::ExecuteUpscaleError::Cancelled(_)) => {
@@ -1600,7 +2315,7 @@ pub async fn batch_upscale(
 
     // Guard handles finish_job; no explicit state.finish_job needed.
 
-    if cancel.load(Ordering::Relaxed) && successes + failures < total {
+    if cancel.load(Ordering::Relaxed) && successes + failures + skipped < total {
         let _ = on_event.send(BatchProgress::Cancelled {
             batch_id: batch_id.clone(),
         });
@@ -1655,7 +2370,7 @@ pub fn convert_image(
     format: String,
     quality: u8,
     state: State<'_, AppState>,
-) -> Result<(), String> {
+) -> Result<ConvertResultDto, String> {
     state.check_read(&input_path)?;
     state.check_write(&output_path)?;
     // Same-file safeguard: never convert a file onto itself (incl. aliases/hardlinks).
@@ -1676,7 +2391,11 @@ pub fn convert_image(
         true, // user chose the save destination explicitly via save dialog
     )
     .map_err(|e| e.to_string())?;
-    Ok(())
+    Ok(ConvertResultDto {
+        input_bytes: file_len(Path::new(&input_path)),
+        output_bytes: file_len(Path::new(&output_path)),
+        output_path,
+    })
 }
 
 #[cfg(test)]

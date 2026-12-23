@@ -1,6 +1,6 @@
 {
   "productName": "CookieSincraft",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "identifier": "com.cookiesincraft.dev",
   "build": {
     "frontendDist": "gen/dist"
@@ -25,8 +25,10 @@
         "fullscreen": false,
         "resizable": true,
         "title": "CookieSincraft 曲奇芯刻",
-        "width": 1200,
-        "height": 800,
+        "width": 1360,
+        "height": 880,
+        "minWidth": 1024,
+        "minHeight": 680,
         "dragDropEnabled": false
       }
     ],

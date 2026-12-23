@@ -27,6 +27,10 @@
     "allow-write-settings",
     "allow-add-recent-file",
     "allow-batch-upscale",
+    "allow-select-input-folder",
+    "allow-scan-folder",
+    "allow-batch-convert",
+    "allow-compare-crop",
     "allow-fs-cookiesincraft-temp"
   ]
 }

@@ -16,6 +16,10 @@ fn main() {
             "write_settings",
             "add_recent_file",
             "batch_upscale",
+            "select_input_folder",
+            "scan_folder",
+            "batch_convert",
+            "compare_crop",
         ]),
     ))
     .expect("failed to build tauri app");

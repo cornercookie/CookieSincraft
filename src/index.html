@@ -1,173 +1,260 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="zh-Hant">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>CookieSincraft — Image Upscaler</title>
-    <link rel="stylesheet" href="style.css">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CookieSincraft 曲奇芯刻</title>
+  <link rel="stylesheet" href="style.css">
 </head>
 <body>
-    <div class="app">
-        <header class="header">
-            <div class="brand">CookieSincraft</div>
-            <div class="subtitle">曲奇芯刻 · Image Upscaler</div>
+  <div class="aurora"><span></span><span></span><span></span></div>
+  <div class="grain"></div>
+
+  <svg width="0" height="0" class="svg-defs" aria-hidden="true">
+    <defs>
+      <linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stop-color="#ffb35c"/>
+        <stop offset="50%" stop-color="#ff5c8a"/>
+        <stop offset="100%" stop-color="#8b5cf6"/>
+      </linearGradient>
+    </defs>
+  </svg>
+
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-logo">
+          <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 9 9 4 4 0 0 1-4-4 4 4 0 0 1-4-4 1 1 0 0 0-1-1z"/><circle cx="9" cy="10" r="1.2" fill="#fff"/><circle cx="14.5" cy="14.5" r="1.2" fill="#fff"/><circle cx="9.5" cy="15.5" r="1" fill="#fff"/></svg>
+        </div>
+        <div><b>CookieSincraft</b><small>曲奇芯刻</small></div>
+      </div>
+
+      <nav class="nav" id="nav">
+        <div class="nav-label">放大</div>
+        <button class="nav-item active" data-page="upscale">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6"/><path d="M9 21H3v-6"/><path d="M21 3l-7 7"/><path d="M3 21l7-7"/></svg>
+          <span>圖片放大</span>
+        </button>
+        <button class="nav-item" data-page="batch-upscale">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M14 17.5h7M17.5 14v7"/></svg>
+          <span>批次放大</span><span class="nav-hint">資料夾</span>
+        </button>
+        <div class="nav-label">轉檔</div>
+        <button class="nav-item" data-page="convert">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 1l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 23l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+          <span>格式轉換</span>
+        </button>
+        <button class="nav-item" data-page="batch-convert">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 13h6m-2-2 2 2-2 2"/></svg>
+          <span>批次轉檔</span><span class="nav-hint">資料夾</span>
+        </button>
+        <div class="nav-label">其他</div>
+        <button class="nav-item" data-page="settings">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 0 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 0 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 0 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 0 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+          <span>設定</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-foot">
+        <div class="privacy">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+          <span>全部在本機處理，圖片不會上傳</span>
+        </div>
+        <div class="version" id="appVersion">v0.3.0</div>
+      </div>
+    </aside>
+
+    <main class="content">
+      <!-- ================= 圖片放大 ================= -->
+      <section class="page active" id="page-upscale">
+        <header class="page-head">
+          <div>
+            <h1>讓圖片 <span class="grad-text">更大、更清晰</span></h1>
+            <p>選一張圖、挑一種演算法和倍率，一律保持原圖比例。完成後可在圖上點一下，以 1:1 比較放大前後的細節。</p>
+          </div>
         </header>
+        <div class="work-grid">
+          <div class="card stage">
+            <div class="dropzone" id="upDrop">
+              <div class="drop-inner">
+                <div class="drop-orb"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg></div>
+                <div class="drop-title">把圖片拖進來</div>
+                <div class="drop-sub">或點這裡選擇檔案</div>
+                <div class="drop-formats"><span>PNG</span><span>JPG</span><span>WEBP</span><span>GIF</span><span>TIFF</span><span>BMP</span><span>ICO</span></div>
+              </div>
+            </div>
+            <div class="viewer hidden" id="upViewer">
+              <div class="viewer-bar">
+                <div class="file-badge grow"><span class="ext" id="upExt">PNG</span><span class="name" id="upName"></span></div>
+                <span class="pill" id="upDims"></span>
+                <span class="pill" id="upSize"></span>
+                <button class="btn btn-sm" id="upChange">更換圖片</button>
+              </div>
+              <div class="canvas" id="upCanvas">
+                <img class="preview" id="upPreview" alt="預覽">
+                <div class="focus-box hidden" id="upFocus"></div>
+                <div class="canvas-hint hidden" id="upHint">點圖上任何位置，比較那一塊的細節</div>
+              </div>
+              <div class="compare hidden" id="upCompare">
+                <div class="compare-head">
+                  <div class="section-title"><span>細節比較 · 1:1 像素</span></div>
+                  <span class="pill" id="upCompareInfo"></span>
+                </div>
+                <div class="compare-frame" id="upCompareFrame">
+                  <img id="upBefore" alt="放大前">
+                  <div class="after-wrap" id="upAfterWrap"><img id="upAfter" alt="放大後"></div>
+                  <div class="compare-handle" id="upHandle"></div>
+                  <span class="compare-tag left">原圖直接拉大</span>
+                  <span class="compare-tag right" id="upAfterTag">放大後</span>
+                </div>
+              </div>
+            </div>
+          </div>
 
-        <main class="container">
-            <!-- Left column: controls -->
-            <section class="panel controls">
-                <h2>Upload</h2>
-                <div class="drop-zone" id="dropZone">
-                    <p class="drop-hint">Drag &amp; drop an image here, or click to browse</p>
-                    <input type="file" id="fileInput" accept="image/*" class="file-input" hidden>
-                </div>
-                <div class="file-name" id="fileName">No file selected</div>
+          <aside class="card controls" id="upControls">
+            <div id="upOptions"></div>
+            <div class="field">
+              <label>輸出格式</label>
+              <select class="select" id="upFormat">
+                <option value="same">與原檔相同</option>
+                <option value="png">PNG（無損）</option>
+                <option value="jpg">JPG</option>
+                <option value="webp">WebP</option>
+              </select>
+              <div class="slider-row" id="upQualityRow">
+                <input type="range" id="upQuality" min="50" max="100" value="92">
+                <span class="slider-val" id="upQualityVal">92</span>
+              </div>
+              <small class="muted" id="upQualityHint">JPG／WebP 品質；WebP 設 100 為無損</small>
+            </div>
+            <button class="btn-hero" id="upStart" disabled><span class="fill" id="upFill"></span><span class="label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.8L20 10l-5 3.6L16.2 20 12 16.6 7.8 20 9 13.6 4 10l6.1-1.2z"/></svg><span id="upStartText">開始放大</span></span></button>
+            <button class="btn btn-ghost hidden" id="upCancel">取消</button>
+            <div class="result hidden" id="upResult"></div>
+          </aside>
+        </div>
+      </section>
 
-                <h2>Backend</h2>
-                <div class="field">
-                    <label for="backend">Processing backend</label>
-                    <select id="backend" class="select">
-                        <option value="cpu">CPU</option>
-                        <option value="gpu">GPU</option>
-                    </select>
-                </div>
+      <!-- ================= 批次放大 ================= -->
+      <section class="page" id="page-batch-upscale">
+        <header class="page-head">
+          <div>
+            <h1>批次放大 <span class="grad-text">整個資料夾</span></h1>
+            <p>指定資料夾、挑來源格式，確認清單並排除不要的檔案，再選放大倍率或目標解析度。每張圖都保持各自的比例。</p>
+          </div>
+        </header>
+        <div class="batch-grid" id="bu"></div>
+      </section>
 
-                <h2>Algorithm</h2>
-                <div class="field">
-                    <label for="algorithm">Upscale algorithm</label>
-                    <select id="algorithm" class="select">
-                        <option value="Nearest">Nearest</option>
-                        <option value="Bilinear">Bilinear</option>
-                        <option value="CatmullRom">CatmullRom</option>
-                        <option value="Lanczos3">Lanczos3</option>
-                    </select>
-                </div>
+      <!-- ================= 格式轉換 ================= -->
+      <section class="page" id="page-convert">
+        <header class="page-head">
+          <div>
+            <h1>格式轉換 <span class="grad-text">一張就好</span></h1>
+            <p>選一張圖，挑目標格式。JPG 和 WebP 可以調品質，轉完會告訴你檔案變大還是變小。</p>
+          </div>
+        </header>
+        <div class="convert-grid">
+          <div class="card card-pad">
+            <div class="dropzone compact" id="cvDrop">
+              <div class="drop-inner">
+                <div class="drop-orb"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 1l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 23l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg></div>
+                <div class="drop-title">拖入或點選一張圖片</div>
+              </div>
+            </div>
+            <div class="info-card hidden" id="cvInfo">
+              <div class="thumb"><img id="cvThumb" alt="縮圖"></div>
+              <div>
+                <dl class="kv">
+                  <dt>檔名</dt><dd id="cvName"></dd>
+                  <dt>格式</dt><dd id="cvFmt"></dd>
+                  <dt>尺寸</dt><dd id="cvDims"></dd>
+                  <dt>大小</dt><dd id="cvSize"></dd>
+                </dl>
+                <button class="btn btn-sm" id="cvChange">更換圖片</button>
+              </div>
+            </div>
+          </div>
+          <div class="card card-pad">
+            <div class="section-title">轉成哪種格式？</div>
+            <div class="format-grid" id="cvFormats"></div>
+            <div class="field" id="cvQualityField">
+              <label id="cvQualityLabel">品質</label>
+              <div class="slider-row">
+                <input type="range" id="cvQuality" min="50" max="100" value="85">
+                <span class="slider-val" id="cvQualityVal">85</span>
+              </div>
+              <small class="muted" id="cvQualityHint"></small>
+            </div>
+            <div class="field">
+              <button class="btn-hero" id="cvStart" disabled><span class="fill"></span><span class="label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg><span>轉換並另存…</span></span></button>
+            </div>
+            <div class="result hidden" id="cvResult"></div>
+          </div>
+        </div>
+      </section>
 
-                <h2>Target resolution</h2>
-                <div class="field">
-                    <label for="resolution">Output size</label>
-                    <select id="resolution" class="select">
-                        <option value="3840x2160" selected>3840 × 2160 (4K UHD)</option>
-                        <option value="1920x1080">1920 × 1080 (FHD)</option>
-                        <option value="2560x1440">2560 × 1440 (QHD)</option>
-                        <option value="7680x4320">7680 × 4320 (8K UHD) ⚠ 可能超過尺寸限制</option>
-                    </select>
-                </div>
+      <!-- ================= 批次轉檔 ================= -->
+      <section class="page" id="page-batch-convert">
+        <header class="page-head">
+          <div>
+            <h1>批次轉檔 <span class="grad-text">整個資料夾</span></h1>
+            <p>例如把資料夾裡所有 .webp 轉成 .jpg：先選資料夾和來源格式，確認清單、取消勾選不要的檔案，再選目標格式。</p>
+          </div>
+        </header>
+        <div class="batch-grid" id="bc"></div>
+      </section>
 
-                <h2>JPEG quality</h2>
-                <div class="field">
-                    <div class="slider-row">
-                        <input type="range" id="quality" min="50" max="100" value="85" class="slider">
-                        <span id="qualityValue">85</span>
-                    </div>
-                    <small class="muted">50 − 100</small>
-                </div>
+      <!-- ================= 設定 ================= -->
+      <section class="page" id="page-settings">
+        <header class="page-head">
+          <div>
+            <h1>設定</h1>
+            <p>這些設定會記住，下次開啟時沿用。</p>
+          </div>
+        </header>
+        <div class="settings-grid">
+          <div class="card card-pad">
+            <div class="section-title">放大結果存到哪裡</div>
+            <div class="radio-cards" id="stOutMode">
+              <button class="radio-card" data-mode="source"><b>原圖旁邊</b><span>和原檔同一個資料夾</span></button>
+              <button class="radio-card" data-mode="folder"><b>指定資料夾</b><span id="stFolderText">尚未選擇</span></button>
+            </div>
+            <div class="field">
+              <label for="stTemplate">放大檔名樣板</label>
+              <input class="input" id="stTemplate" spellcheck="false">
+              <div class="tpl-preview" id="stTplPreview"></div>
+              <small class="muted"><span class="kbd">{name}</span> 原檔名　<span class="kbd">{size}</span> 尺寸設定，如 2x、w1920　<span class="kbd">{ext}</span> 副檔名</small>
+            </div>
+          </div>
+          <div class="card card-pad">
+            <div class="section-title">最近使用</div>
+            <div class="recent-list" id="stRecent"></div>
+          </div>
+          <div class="card card-pad">
+            <div class="section-title">演算法怎麼選？</div>
+            <ul class="info-list">
+              <li><span><b>標準清晰（Lanczos3, CPU）</b>：最穩定，任何圖都適用。</span></li>
+              <li><span><b>動漫線條（Anime4K, GPU）</b>：卡通、插畫、線稿效果最好，線條更乾淨。</span></li>
+              <li><span><b>銳利邊緣（FSR 1.0, GPU）</b>：照片、遊戲截圖，邊緣更俐落。</span></li>
+              <li><span><b>細節強化（NIS, GPU）</b>：銳化較強，適合偏模糊的素材。</span></li>
+              <li><span>GPU 不可用或圖太大時，會自動改用 CPU 並提示你。</span></li>
+            </ul>
+          </div>
+          <div class="card card-pad">
+            <div class="section-title">關於</div>
+            <ul class="info-list">
+              <li><span>放大是用演算法補出中間的像素，會讓圖更大、邊緣更乾淨；它不會憑空生出原圖沒有的細節（那需要 AI 模型）。</span></li>
+              <li><span>單邊最大輸出 8192 像素，可讀取最大 16384 像素的圖片。</span></li>
+              <li><span id="stVersion">CookieSincraft v0.3.0</span></li>
+            </ul>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
 
-                <div class="field">
-                    <label class="checkbox">
-                        <input type="checkbox" id="keepAspectRatio">
-                        保持長寬比（以短邊為準縮放）
-                    </label>
-                    <small class="muted">勾選後輸出短邊等於目標短邊，長邊按原圖比例</small>
-                </div>
-
-                <div class="actions">
-                    <button id="btnStart" class="btn btn-primary">Start Upscale</button>
-                    <button id="btnCancel" class="btn btn-secondary" disabled>Cancel</button>
-                    <button id="btnExport" class="btn btn-outline" disabled>Export (Save As…)</button>
-                </div>
-
-                <h2>Settings</h2>
-                <div class="field">
-                    <label for="outputFolder">Output folder</label>
-                    <div class="slider-row">
-                        <input type="text" id="outputFolder" placeholder="Same as source image" readonly class="text-input">
-                        <button id="btnChooseOutputFolder" class="btn btn-outline">Choose…</button>
-                    </div>
-                    <small class="muted">留空則寫入原圖同資料夾</small>
-                </div>
-                <div class="field">
-                    <label for="filenameTemplate">Filename template</label>
-                    <input type="text" id="filenameTemplate" value="{name}_upscaled_{scale}x.{ext}" class="text-input">
-                    <small class="muted">Variables: {name}, {scale}, {ext}</small>
-                </div>
-                <div class="field">
-                    <label>Recent files</label>
-                    <div id="recentFiles" class="recent-files"></div>
-                </div>
-
-                <h2>Batch Upscale</h2>
-                <div class="field">
-                    <button id="btnSelectBatch" class="btn btn-outline">Select multiple images…</button>
-                    <button id="btnStartBatch" class="btn btn-primary" disabled>Start batch upscale</button>
-                    <button id="btnCancelBatch" class="btn btn-secondary" disabled>Cancel</button>
-                </div>
-                <div id="batchFileList" class="batch-file-list"></div>
-                <div class="field">
-                    <div class="progress-wrap">
-                        <div class="progress-bar">
-                            <div class="progress-fill" id="batchProgressFill"></div>
-                        </div>
-                        <span id="batchProgressPct" class="muted">0%</span>
-                    </div>
-                    <span id="batchStatus" class="status-text">Idle</span>
-                </div>
-
-                <h2>Convert (Format)</h2>
-                <div class="field">
-                    <label for="convertFormat">Output format</label>
-                    <select id="convertFormat" class="select">
-                        <option value="png">PNG (lossless)</option>
-                        <option value="jpeg">JPEG</option>
-                        <option value="webp">WebP</option>
-                        <option value="gif">GIF</option>
-                        <option value="tiff">TIFF</option>
-                        <option value="bmp">BMP</option>
-                        <option value="ico">ICO</option>
-                        <option value="pnm">PNM</option>
-                    </select>
-                </div>
-                <div class="field">
-                    <label for="convertQuality">JPEG quality</label>
-                    <div class="slider-row">
-                        <input type="range" id="convertQuality" min="50" max="100" value="85" class="slider">
-                        <span id="convertQualityValue">85</span>
-                    </div>
-                    <small class="muted">50 − 100 (only applies to JPEG)</small>
-                </div>
-                <div class="actions">
-                    <button id="btnConvert" class="btn btn-outline" disabled>Convert & Save As…</button>
-                </div>
-            </section>
-
-            <!-- Right column: preview & status -->
-            <section class="panel preview">
-                <h2>Preview</h2>
-                <div class="preview-wrap" id="previewWrap">
-                    <div class="placeholder" id="previewPlaceholder">
-                        <span class="placeholder-icon">🖼️</span>
-                        <p>No image loaded</p>
-                    </div>
-                    <img id="previewImg" class="preview-img hidden" alt="Image preview">
-                </div>
-
-                <h2>Status</h2>
-                <div class="status">
-                    <div class="progress-wrap">
-                        <div class="progress-bar" id="progressBar">
-                            <div class="progress-fill" id="progressFill"></div>
-                        </div>
-                        <span id="progressPct" class="muted">0%</span>
-                    </div>
-                    <div id="statusText" class="status-text">Idle</div>
-                </div>
-            </section>
-        </main>
-    </div>
-
-    <!-- Toast container (R4) -->
-    <div id="toastContainer" class="toast-container"></div>
-
-    <script type="module" src="app.js"></script>
+  <div class="toasts" id="toasts"></div>
+  <input type="file" id="hiddenFile" accept="image/*" class="hidden">
+  <script type="module" src="app.js"></script>
 </body>
 </html>
