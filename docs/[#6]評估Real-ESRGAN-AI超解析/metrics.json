@@ -1,0 +1,386 @@
+[
+ {
+  "image": "anime",
+  "algo": "lanczos3",
+  "psnr": 24.09,
+  "ssim": 0.9146
+ },
+ {
+  "image": "anime",
+  "algo": "fsr",
+  "psnr": 24.18,
+  "ssim": 0.9271
+ },
+ {
+  "image": "anime",
+  "algo": "nis",
+  "psnr": 24.54,
+  "ssim": 0.9097
+ },
+ {
+  "image": "anime",
+  "algo": "anime4k",
+  "psnr": 27.44,
+  "ssim": 0.9627
+ },
+ {
+  "image": "anime",
+  "algo": "realesr-animevideov3",
+  "psnr": 25.77,
+  "ssim": 0.9502
+ },
+ {
+  "image": "anime",
+  "algo": "realesr-general-x4v3",
+  "psnr": 26.43,
+  "ssim": 0.9604
+ },
+ {
+  "image": "anime",
+  "algo": "RealESRGAN_x4plus_anime_6B",
+  "psnr": 26.28,
+  "ssim": 0.968
+ },
+ {
+  "image": "anime",
+  "algo": "RealESRGAN_x4plus",
+  "psnr": 26.15,
+  "ssim": 0.9565
+ },
+ {
+  "image": "anime-jpeg",
+  "algo": "lanczos3",
+  "psnr": 23.52,
+  "ssim": 0.8771
+ },
+ {
+  "image": "anime-jpeg",
+  "algo": "fsr",
+  "psnr": 23.65,
+  "ssim": 0.8855
+ },
+ {
+  "image": "anime-jpeg",
+  "algo": "nis",
+  "psnr": 23.7,
+  "ssim": 0.8613
+ },
+ {
+  "image": "anime-jpeg",
+  "algo": "anime4k",
+  "psnr": 25.89,
+  "ssim": 0.9248
+ },
+ {
+  "image": "anime-jpeg",
+  "algo": "realesr-animevideov3",
+  "psnr": 25.39,
+  "ssim": 0.9451
+ },
+ {
+  "image": "anime-jpeg",
+  "algo": "realesr-general-x4v3",
+  "psnr": 25.95,
+  "ssim": 0.958
+ },
+ {
+  "image": "anime-jpeg",
+  "algo": "RealESRGAN_x4plus_anime_6B",
+  "psnr": 26.29,
+  "ssim": 0.9677
+ },
+ {
+  "image": "anime-jpeg",
+  "algo": "RealESRGAN_x4plus",
+  "psnr": 26.23,
+  "ssim": 0.9553
+ },
+ {
+  "image": "astronaut",
+  "algo": "lanczos3",
+  "psnr": 25.72,
+  "ssim": 0.8386
+ },
+ {
+  "image": "astronaut",
+  "algo": "fsr",
+  "psnr": 25.5,
+  "ssim": 0.8296
+ },
+ {
+  "image": "astronaut",
+  "algo": "nis",
+  "psnr": 26.11,
+  "ssim": 0.8461
+ },
+ {
+  "image": "astronaut",
+  "algo": "anime4k",
+  "psnr": 26.77,
+  "ssim": 0.8529
+ },
+ {
+  "image": "astronaut",
+  "algo": "realesr-animevideov3",
+  "psnr": 24.29,
+  "ssim": 0.7946
+ },
+ {
+  "image": "astronaut",
+  "algo": "realesr-general-x4v3",
+  "psnr": 23.42,
+  "ssim": 0.7991
+ },
+ {
+  "image": "astronaut",
+  "algo": "RealESRGAN_x4plus_anime_6B",
+  "psnr": 22.1,
+  "ssim": 0.7536
+ },
+ {
+  "image": "astronaut",
+  "algo": "RealESRGAN_x4plus",
+  "psnr": 23.82,
+  "ssim": 0.79
+ },
+ {
+  "image": "astronaut-jpeg",
+  "algo": "lanczos3",
+  "psnr": 23.88,
+  "ssim": 0.7189
+ },
+ {
+  "image": "astronaut-jpeg",
+  "algo": "fsr",
+  "psnr": 23.79,
+  "ssim": 0.7133
+ },
+ {
+  "image": "astronaut-jpeg",
+  "algo": "nis",
+  "psnr": 23.88,
+  "ssim": 0.7067
+ },
+ {
+  "image": "astronaut-jpeg",
+  "algo": "anime4k",
+  "psnr": 24.3,
+  "ssim": 0.7262
+ },
+ {
+  "image": "astronaut-jpeg",
+  "algo": "realesr-animevideov3",
+  "psnr": 22.98,
+  "ssim": 0.7437
+ },
+ {
+  "image": "astronaut-jpeg",
+  "algo": "realesr-general-x4v3",
+  "psnr": 22.01,
+  "ssim": 0.7407
+ },
+ {
+  "image": "astronaut-jpeg",
+  "algo": "RealESRGAN_x4plus_anime_6B",
+  "psnr": 21.11,
+  "ssim": 0.7101
+ },
+ {
+  "image": "astronaut-jpeg",
+  "algo": "RealESRGAN_x4plus",
+  "psnr": 22.39,
+  "ssim": 0.735
+ },
+ {
+  "image": "cat",
+  "algo": "lanczos3",
+  "psnr": 30.41,
+  "ssim": 0.8122
+ },
+ {
+  "image": "cat",
+  "algo": "fsr",
+  "psnr": 29.84,
+  "ssim": 0.7893
+ },
+ {
+  "image": "cat",
+  "algo": "nis",
+  "psnr": 30.56,
+  "ssim": 0.8248
+ },
+ {
+  "image": "cat",
+  "algo": "anime4k",
+  "psnr": 30.12,
+  "ssim": 0.7986
+ },
+ {
+  "image": "cat",
+  "algo": "realesr-animevideov3",
+  "psnr": 27.97,
+  "ssim": 0.7449
+ },
+ {
+  "image": "cat",
+  "algo": "realesr-general-x4v3",
+  "psnr": 28.41,
+  "ssim": 0.7796
+ },
+ {
+  "image": "cat",
+  "algo": "RealESRGAN_x4plus_anime_6B",
+  "psnr": 27.2,
+  "ssim": 0.7294
+ },
+ {
+  "image": "cat",
+  "algo": "RealESRGAN_x4plus",
+  "psnr": 27.37,
+  "ssim": 0.7541
+ },
+ {
+  "image": "cat-jpeg",
+  "algo": "lanczos3",
+  "psnr": 28.27,
+  "ssim": 0.7283
+ },
+ {
+  "image": "cat-jpeg",
+  "algo": "fsr",
+  "psnr": 28.02,
+  "ssim": 0.7142
+ },
+ {
+  "image": "cat-jpeg",
+  "algo": "nis",
+  "psnr": 28.07,
+  "ssim": 0.7227
+ },
+ {
+  "image": "cat-jpeg",
+  "algo": "anime4k",
+  "psnr": 28.11,
+  "ssim": 0.7233
+ },
+ {
+  "image": "cat-jpeg",
+  "algo": "realesr-animevideov3",
+  "psnr": 26.82,
+  "ssim": 0.693
+ },
+ {
+  "image": "cat-jpeg",
+  "algo": "realesr-general-x4v3",
+  "psnr": 26.8,
+  "ssim": 0.7063
+ },
+ {
+  "image": "cat-jpeg",
+  "algo": "RealESRGAN_x4plus_anime_6B",
+  "psnr": 26.69,
+  "ssim": 0.6886
+ },
+ {
+  "image": "cat-jpeg",
+  "algo": "RealESRGAN_x4plus",
+  "psnr": 26.14,
+  "ssim": 0.6746
+ },
+ {
+  "image": "coffee",
+  "algo": "lanczos3",
+  "psnr": 25.97,
+  "ssim": 0.7507
+ },
+ {
+  "image": "coffee",
+  "algo": "fsr",
+  "psnr": 25.88,
+  "ssim": 0.7437
+ },
+ {
+  "image": "coffee",
+  "algo": "nis",
+  "psnr": 26.15,
+  "ssim": 0.7596
+ },
+ {
+  "image": "coffee",
+  "algo": "anime4k",
+  "psnr": 26.07,
+  "ssim": 0.7428
+ },
+ {
+  "image": "coffee",
+  "algo": "realesr-animevideov3",
+  "psnr": 25.26,
+  "ssim": 0.7035
+ },
+ {
+  "image": "coffee",
+  "algo": "realesr-general-x4v3",
+  "psnr": 25.33,
+  "ssim": 0.7236
+ },
+ {
+  "image": "coffee",
+  "algo": "RealESRGAN_x4plus_anime_6B",
+  "psnr": 24.69,
+  "ssim": 0.6707
+ },
+ {
+  "image": "coffee",
+  "algo": "RealESRGAN_x4plus",
+  "psnr": 25.75,
+  "ssim": 0.712
+ },
+ {
+  "image": "coffee-jpeg",
+  "algo": "lanczos3",
+  "psnr": 24.37,
+  "ssim": 0.6375
+ },
+ {
+  "image": "coffee-jpeg",
+  "algo": "fsr",
+  "psnr": 24.36,
+  "ssim": 0.6321
+ },
+ {
+  "image": "coffee-jpeg",
+  "algo": "nis",
+  "psnr": 24.32,
+  "ssim": 0.6253
+ },
+ {
+  "image": "coffee-jpeg",
+  "algo": "anime4k",
+  "psnr": 24.41,
+  "ssim": 0.6422
+ },
+ {
+  "image": "coffee-jpeg",
+  "algo": "realesr-animevideov3",
+  "psnr": 24.39,
+  "ssim": 0.6561
+ },
+ {
+  "image": "coffee-jpeg",
+  "algo": "realesr-general-x4v3",
+  "psnr": 24.64,
+  "ssim": 0.6655
+ },
+ {
+  "image": "coffee-jpeg",
+  "algo": "RealESRGAN_x4plus_anime_6B",
+  "psnr": 24.27,
+  "ssim": 0.6445
+ },
+ {
+  "image": "coffee-jpeg",
+  "algo": "RealESRGAN_x4plus",
+  "psnr": 24.95,
+  "ssim": 0.6584
+ }
+]
