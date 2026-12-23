@@ -18,6 +18,9 @@ pub enum Backend {
     Cpu,
     /// Run on the GPU.
     Gpu,
+    /// Real-ESRGAN AI model via the bundled `realesrgan-ncnn-vulkan` sidecar
+    /// (Vulkan GPU). See `ai.rs`; falls back to the existing algorithms.
+    Ai,
 }
 
 /// Upscaling algorithm.
@@ -37,6 +40,10 @@ pub enum Algorithm {
     Anime4k,
     /// NIS (NVIDIA Image Scaling).
     Nis,
+    /// Real-ESRGAN `realesr-animevideov3` (anime / line art; x2/x3/x4).
+    RealEsrganAnime,
+    /// Real-ESRGAN `realesrgan-x4plus` (photos; x4).
+    RealEsrganPhoto,
 }
 
 /// Lifecycle status of an upscaling job.

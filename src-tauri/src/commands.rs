@@ -26,6 +26,7 @@ use tracing_appender::rolling;
 use same_file::is_same_file;
 
 use crate::converter::{Converter, ImageFormat, PublicationGate};
+use crate::ai::AiUpscaler;
 use crate::cpu::CpuUpscaler;
 use crate::gpu::GpuUpscaler;
 use crate::settings::Settings;
@@ -1009,8 +1010,9 @@ fn parse_backend(value: &str) -> Result<Backend, String> {
     match value.trim().to_lowercase().as_str() {
         "cpu" => Ok(Backend::Cpu),
         "gpu" => Ok(Backend::Gpu),
+        "ai" => Ok(Backend::Ai),
         other => Err(format!(
-            "invalid backend '{other}': expected 'cpu' or 'gpu'"
+            "invalid backend '{other}': expected 'cpu', 'gpu' or 'ai'"
         )),
     }
 }
@@ -1024,8 +1026,10 @@ fn parse_algorithm(value: &str) -> Result<Algorithm, String> {
         "fsr1_0" | "fsr-1-0" | "fsr1" | "fsr 1.0" | "fsr-1.0" => Ok(Algorithm::Fsr1_0),
         "anime4k" | "anime-4k" => Ok(Algorithm::Anime4k),
         "nis" => Ok(Algorithm::Nis),
+        "realesrgan-anime" | "realesrgan_anime" | "ai-anime" => Ok(Algorithm::RealEsrganAnime),
+        "realesrgan-photo" | "realesrgan_photo" | "ai-photo" => Ok(Algorithm::RealEsrganPhoto),
         other => Err(format!(
-            "invalid algorithm '{other}': expected nearest, bilinear, catmullrom, lanczos3, fsr1_0, anime4k, or nis"
+            "invalid algorithm '{other}': expected nearest, bilinear, catmullrom, lanczos3, fsr1_0, anime4k, nis, realesrgan-anime or realesrgan-photo"
         )),
     }
 }
@@ -1729,6 +1733,39 @@ impl From<&str> for ExecuteUpscaleError {
 
 /// Core upscale logic shared by `upscale` and `batch_upscale`.
 /// `on_event` is `None` in batch mode (per-item progress is not streamed).
+/// Fallback when the AI sidecar cannot run (no Vulkan GPU, missing files, crash):
+/// the anime model falls back to Anime4K on the GPU, then CPU Lanczos3; the photo
+/// model goes straight to CPU Lanczos3. Returns the image and the algorithm used.
+fn ai_fallback(
+    job: &UpscaleJob,
+    image: &image::DynamicImage,
+    control: &UpscaleControl,
+) -> Result<(image::DynamicImage, &'static str), ExecuteUpscaleError> {
+    let map_err = |e: crate::upscaler::UpscaleError| match e {
+        crate::upscaler::UpscaleError::Cancelled(msg) => ExecuteUpscaleError::Cancelled(msg),
+        other => ExecuteUpscaleError::Failed(format!("fallback after AI failure: {other}")),
+    };
+    if job.algorithm == Algorithm::RealEsrganAnime {
+        let mut gpu_job = job.clone();
+        gpu_job.backend = Backend::Gpu;
+        gpu_job.algorithm = Algorithm::Anime4k;
+        match GpuUpscaler::new().and_then(|g| g.upscale_with_control(&gpu_job, image, control.clone())) {
+            Ok(img) => return Ok((img, "Anime4K")),
+            Err(crate::upscaler::UpscaleError::Cancelled(msg)) => {
+                return Err(ExecuteUpscaleError::Cancelled(msg))
+            }
+            Err(e) => tracing::warn!(error = %e, "Anime4K fallback failed, using CPU"),
+        }
+    }
+    let mut cpu_job = job.clone();
+    cpu_job.backend = Backend::Cpu;
+    cpu_job.algorithm = Algorithm::Lanczos3;
+    let img = CpuUpscaler
+        .upscale_with_control(&cpu_job, image, control.clone())
+        .map_err(map_err)?;
+    Ok((img, "CPU Lanczos3"))
+}
+
 async fn execute_upscale(
     job_id: String,
     dto: UpscaleJobDto,
@@ -1930,6 +1967,37 @@ async fn execute_upscale(
                     (img, true, Some(fallback_reason))
                 }
             },
+            Backend::Ai => {
+                let exe_dir = std::env::current_exe()
+                    .ok()
+                    .and_then(|p| p.parent().map(Path::to_path_buf))
+                    .unwrap_or_default();
+                let resource_dir = app_clone.path().resource_dir().ok();
+                let ai = AiUpscaler::new(crate::ai::locate(&exe_dir, resource_dir.as_deref()));
+                match ai.upscale_with_control(&job_clone, &image, control.clone()) {
+                    Ok(img) => (img, false, None),
+                    Err(crate::upscaler::UpscaleError::Cancelled(msg)) => {
+                        return Err(ExecuteUpscaleError::Cancelled(msg));
+                    }
+                    Err(ai_err) => {
+                        if control.is_cancelled() {
+                            return Err(ExecuteUpscaleError::Cancelled(
+                                "job cancelled during upscale".to_string(),
+                            ));
+                        }
+                        tracing::warn!(error = %ai_err, "AI upscale failed, falling back");
+                        if let Some(channel) = &on_event_clone {
+                            let _ = channel.send(UpscaleProgress::Progress {
+                                stage: "fallback".to_string(),
+                                percent: last_percent.load(Ordering::Relaxed),
+                                message: format!("AI 放大無法使用，改用一般演算法：{ai_err}"),
+                            });
+                        }
+                        let (img, used) = ai_fallback(&job_clone, &image, &control)?;
+                        (img, true, Some(format!("AI 放大無法使用（{ai_err}），已改用 {used}")))
+                    }
+                }
+            }
             Backend::Cpu => {
                 let cpu = CpuUpscaler;
                 let img = cpu

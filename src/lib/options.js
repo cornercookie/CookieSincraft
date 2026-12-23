@@ -2,6 +2,8 @@
 import { h } from "./ui.js"
 
 export const ALGORITHMS = [
+  { id: "ai:realesrgan-anime", backend: "ai", algorithm: "realesrgan-anime", icon: "🤖", name: "AI 動漫", desc: "Real-ESRGAN，線條乾淨、去 JPEG 雜點", tag: "AI" },
+  { id: "ai:realesrgan-photo", backend: "ai", algorithm: "realesrgan-photo", icon: "📷", name: "AI 照片", desc: "Real-ESRGAN，補出紋理，速度較慢", tag: "AI" },
   { id: "cpu:Lanczos3", backend: "cpu", algorithm: "Lanczos3", icon: "✨", name: "標準清晰", desc: "任何圖都適用，最穩定", tag: "CPU" },
   { id: "gpu:Anime4K", backend: "gpu", algorithm: "Anime4K", icon: "🎨", name: "動漫線條", desc: "卡通、插畫、線稿最佳", tag: "GPU" },
   { id: "gpu:FSR 1.0", backend: "gpu", algorithm: "FSR 1.0", icon: "⚡", name: "銳利邊緣", desc: "照片、遊戲截圖", tag: "GPU" },
@@ -90,7 +92,7 @@ export function createUpscaleOptions(host, { initial = {}, onChange = () => {}, 
     algoGrid.replaceChildren(
       ...ALGORITHMS.map((a) =>
         h("button", { class: "algo" + (a.id === algoId ? " on" : ""), onclick: () => setAlgo(a.id) }, [
-          h("span", { class: "algo-tag", text: a.tag }),
+          h("span", { class: "algo-tag" + (a.tag === "AI" ? " ai" : ""), text: a.tag }),
           h("span", { class: "algo-icon", text: a.icon }),
           h("span", { class: "algo-name", text: a.name }),
           h("span", { class: "algo-desc", text: a.desc }),

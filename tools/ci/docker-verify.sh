@@ -20,10 +20,12 @@ RUN=(docker run --rm --network host -e HTTPS_PROXY="${HTTPS_PROXY:-}" -e https_p
   -e CARGO_TARGET_DIR=/work/target-docker -e XDG_RUNTIME_DIR=/tmp
   -v "${RUSTUP_HOME:-$HOME/.rustup}:/opt/rustup:ro" -v "${CARGO_HOME:-$HOME/.cargo}/bin:/opt/cargo/bin:ro"
   -v "$ROOT:/work" -v "$HOME/.cache/cookiesincraft-cargo:/opt/cargo/registry" -w /work "$IMAGE")
+# Real-ESRGAN sidecar + models (task #7): tauri-build needs them to compile.
+FETCH='node scripts/fetch-realesrgan.mjs --platform ubuntu'
 case "$MODE" in
-  rust)    "${RUN[@]}" bash -lc 'cd src && npm ci --no-audit --no-fund && npm run build && cd .. && (Xvfb :99 -screen 0 1600x1000x24 &>/dev/null &) && sleep 1 && DISPLAY=:99 cargo test -p cookie-sincraft --no-fail-fast -- --test-threads=1' ;;
+  rust)    "${RUN[@]}" bash -lc "$FETCH"' && cd src && npm ci --no-audit --no-fund && npm run build && cd .. && (Xvfb :99 -screen 0 1600x1000x24 &>/dev/null &) && sleep 1 && DISPLAY=:99 cargo test -p cookie-sincraft --no-fail-fast -- --test-threads=1' ;;
   front)   "${RUN[@]}" bash -lc 'cd src && npm ci --no-audit --no-fund && npm run build' ;;
-  quality) "${RUN[@]}" bash -lc 'cargo test -p cookie-sincraft --test quality_report -- --nocapture --test-threads=1' ;;
+  quality) "${RUN[@]}" bash -lc "$FETCH"' && cargo test -p cookie-sincraft --test quality_report -- --nocapture --test-threads=1' ;;
   shell)   "${RUN[@]}" bash ;;
   all)     "$0" rust ;;
 esac

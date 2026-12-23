@@ -4,6 +4,8 @@ use tauri::Manager;
 
 #[cfg(test)]
 mod batch_test;
+mod ai;
+mod ai_ncnn;
 mod commands;
 mod converter;
 mod cpu;

@@ -1,9 +1,6 @@
-//! Prototype (docs/[#6]評估Real-ESRGAN-AI超解析): Real-ESRGAN AI upscaling through the
-//! official `realesrgan-ncnn-vulkan` executable, run as a Tauri sidecar process.
-//!
-//! NOT wired into the app yet: no IPC command, no UI, not listed in `main.rs`. It is
-//! compiled only by `tests/ai_ncnn_prototype.rs` (via `#[path]`) so the evaluation
-//! can exercise the real binary in Docker (Mesa lavapipe software Vulkan).
+//! Real-ESRGAN AI upscaling through the official `realesrgan-ncnn-vulkan` executable,
+//! bundled as a Tauri sidecar (`externalBin`) with its models as resources (task #7;
+//! evaluated in docs/[#6]評估Real-ESRGAN-AI超解析). `ai.rs` builds the upscaler on top.
 //!
 //! Why a sidecar: the executable bundles ncnn + Vulkan compute kernels (~6.2 MB on
 //! Windows), already handles tiling, VRAM-based tile size and fp16, and runs on
@@ -23,8 +20,6 @@ use std::time::Duration;
 pub enum AiModel {
     /// `realesr-animevideov3` (SRVGGNetCompact): 1.2 MB, fast, anime / line art. x2/x3/x4.
     AnimeVideoV3,
-    /// `realesrgan-x4plus-anime` (RRDBNet 6 blocks): 8.9 MB, anime illustrations. x4 only.
-    X4PlusAnime,
     /// `realesrgan-x4plus` (RRDBNet 23 blocks): 33 MB, photos. x4 only.
     X4Plus,
 }
@@ -34,7 +29,6 @@ impl AiModel {
     pub fn ncnn_name(self) -> &'static str {
         match self {
             AiModel::AnimeVideoV3 => "realesr-animevideov3",
-            AiModel::X4PlusAnime => "realesrgan-x4plus-anime",
             AiModel::X4Plus => "realesrgan-x4plus",
         }
     }
@@ -43,7 +37,7 @@ impl AiModel {
     pub fn scales(self) -> &'static [u32] {
         match self {
             AiModel::AnimeVideoV3 => &[2, 3, 4],
-            AiModel::X4PlusAnime | AiModel::X4Plus => &[4],
+            AiModel::X4Plus => &[4],
         }
     }
 }

@@ -1,6 +1,6 @@
 {
   "productName": "CookieSincraft",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "identifier": "com.cookiesincraft.dev",
   "build": {
     "frontendDist": "gen/dist"
@@ -14,7 +14,14 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "externalBin": [
+      "binaries/realesrgan-ncnn-vulkan"
+    ],
+    "resources": {
+      "binaries/realesrgan-models/": "realesrgan-models/",
+      "binaries/THIRD_PARTY_NOTICES.txt": "THIRD_PARTY_NOTICES.txt"
+    }
   },
   "app": {
     "security": {

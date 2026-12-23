@@ -60,7 +60,7 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
           <span>全部在本機處理，圖片不會上傳</span>
         </div>
-        <div class="version" id="appVersion">v0.3.0</div>
+        <div class="version" id="appVersion">v0.4.0</div>
       </div>
     </aside>
 
@@ -233,19 +233,22 @@
           <div class="card card-pad">
             <div class="section-title">演算法怎麼選？</div>
             <ul class="info-list">
+              <li><span><b>AI 動漫（Real-ESRGAN）</b>：卡通、插畫、線稿、截圖，線條最乾淨，也能去掉 JPEG 雜點。需要支援 Vulkan 的顯示卡。</span></li>
+              <li><span><b>AI 照片（Real-ESRGAN）</b>：照片會補出毛髮、布料等紋理，看起來最清楚；細節是模型推測的，文字或人臉可能變形。比其他選項慢很多。</span></li>
               <li><span><b>標準清晰（Lanczos3, CPU）</b>：最穩定，任何圖都適用。</span></li>
               <li><span><b>動漫線條（Anime4K, GPU）</b>：卡通、插畫、線稿效果最好，線條更乾淨。</span></li>
               <li><span><b>銳利邊緣（FSR 1.0, GPU）</b>：照片、遊戲截圖，邊緣更俐落。</span></li>
               <li><span><b>細節強化（NIS, GPU）</b>：銳化較強，適合偏模糊的素材。</span></li>
-              <li><span>GPU 不可用或圖太大時，會自動改用 CPU 並提示你。</span></li>
+              <li><span>GPU 不可用或圖太大時，會自動改用 CPU 並提示你；AI 無法執行時，AI 動漫改用 Anime4K，AI 照片改用 Lanczos3。</span></li>
             </ul>
           </div>
           <div class="card card-pad">
             <div class="section-title">關於</div>
             <ul class="info-list">
-              <li><span>放大是用演算法補出中間的像素，會讓圖更大、邊緣更乾淨；它不會憑空生出原圖沒有的細節（那需要 AI 模型）。</span></li>
+              <li><span>一般演算法是補出中間的像素，讓圖更大、邊緣更乾淨，不會生出原圖沒有的細節；AI 選項會用模型推測並補上細節。</span></li>
+              <li><span>AI 放大使用 Real-ESRGAN（BSD-3-Clause）、Real-ESRGAN-ncnn-vulkan（MIT）與 ncnn（BSD-3-Clause），授權說明見安裝資料夾的 THIRD_PARTY_NOTICES.txt。</span></li>
               <li><span>單邊最大輸出 8192 像素，可讀取最大 16384 像素的圖片。</span></li>
-              <li><span id="stVersion">CookieSincraft v0.3.0</span></li>
+              <li><span id="stVersion">CookieSincraft v0.4.0</span></li>
             </ul>
           </div>
         </div>

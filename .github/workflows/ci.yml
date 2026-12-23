@@ -25,6 +25,7 @@ jobs:
         working-directory: src
       - run: npm run build
         working-directory: src
+      - run: node scripts/fetch-realesrgan.mjs
       - run: cargo clippy --all-targets
 
   test:
@@ -39,6 +40,7 @@ jobs:
         working-directory: src
       - run: npm run build
         working-directory: src
+      - run: node scripts/fetch-realesrgan.mjs
       - run: cargo test -p cookie-sincraft
 
   build:
@@ -53,6 +55,7 @@ jobs:
         working-directory: src
       - run: npm run build
         working-directory: src
+      - run: node scripts/fetch-realesrgan.mjs
       - run: ./src/node_modules/.bin/tauri build
 
   version-sync:

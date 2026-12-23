@@ -36,3 +36,4 @@ target-docker/
 tools/docker/proxy-ca.crt
 tools/esrgan-eval/proxy-ca.crt
 src-tauri/tests/run_*/
+src-tauri/binaries/

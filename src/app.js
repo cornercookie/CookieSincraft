@@ -9,7 +9,7 @@ import { createUpscaleOptions, createFormatPicker, qualityRule, computeSize, OUT
 import { settings, loadSettings, saveSettings, addRecent, onSettings, prefs, outputExt, outputPathFor, renderTemplate, isTempPath, DEFAULT_TEMPLATE } from "./lib/store.js"
 import { createBatchPage } from "./lib/batch.js"
 
-const VERSION = "0.3.0"
+const VERSION = "0.4.0"
 const MAX_DROP = 50 * 1024 * 1024
 const IMAGE_FILTER = /^image\//
 
@@ -178,7 +178,7 @@ async function startUpscale() {
     if (ev.event === "Started") up.jobId = ev.job_id
     if (ev.event === "Progress") {
       fill.style.width = ev.percent + "%"
-      $("upStartText").textContent = ev.stage === "fallback" ? "GPU 失敗，改用 CPU…" : ev.stage === "saving" ? "存檔中…" : `放大中… ${ev.percent}%`
+      $("upStartText").textContent = ev.stage === "fallback" ? (o.backend === "ai" ? "AI 無法使用，改用一般演算法…" : "GPU 失敗，改用 CPU…") : ev.stage === "saving" ? "存檔中…" : `放大中… ${ev.percent}%`
     }
   })
   try {
@@ -224,6 +224,14 @@ $("upCancel").addEventListener("click", async () => {
   }
 })
 
+function fallbackLabel(r, o) {
+  if (o.backend !== "ai") return "已改用 CPU"
+  return /Anime4K/.test(r.fallback_reason || "") ? "已改用 Anime4K" : "已改用 CPU"
+}
+function fallbackNote(r, o) {
+  if (o.backend !== "ai") return "GPU 無法使用，已改用 CPU Lanczos3"
+  return /Anime4K/.test(r.fallback_reason || "") ? "AI 放大無法使用，已改用 Anime4K" : "AI 放大無法使用，已改用 CPU Lanczos3"
+}
 function showUpResult(r, o, seconds) {
   const box = $("upResult")
   box.className = "result"
@@ -236,9 +244,9 @@ function showUpResult(r, o, seconds) {
       h("div", { class: "stat" }, [h("b", { text: fmtDims(r.width, r.height) }), h("span", { text: "輸出尺寸" })]),
       h("div", { class: "stat" }, [h("b", { text: factor ? `${factor.toFixed(2)}×` : "—" }), h("span", { text: `像素 ×${(factor * factor).toFixed(1)}` })]),
       h("div", { class: "stat" }, [h("b", { text: fmtBytes(r.output_bytes) }), h("span", { text: "檔案大小" })]),
-      h("div", { class: "stat" }, [h("b", { text: `${seconds.toFixed(1)} 秒` }), h("span", { text: r.used_fallback ? "已改用 CPU" : algoName })]),
+      h("div", { class: "stat" }, [h("b", { text: `${seconds.toFixed(1)} 秒` }), h("span", { text: r.used_fallback ? fallbackLabel(r, o) : algoName })]),
     ]),
-    r.used_fallback ? h("div", { class: "pill warn", text: "GPU 無法使用，已改用 CPU Lanczos3" , title: r.fallback_reason || "" }) : null,
+    r.used_fallback ? h("div", { class: "pill warn", text: fallbackNote(r, o), title: r.fallback_reason || "" }) : null,
     h("div", { class: "path", text: r.output_path }),
     h("div", { class: "row" }, [
       h("button", { class: "btn btn-sm", text: "另存新檔…", onclick: exportUpscaled }),
@@ -246,7 +254,7 @@ function showUpResult(r, o, seconds) {
     ]),
     ].filter(Boolean)
   )
-  if (r.used_fallback) toast("GPU 無法使用，已改用 CPU：" + (r.fallback_reason || ""), "warn", 7000)
+  if (r.used_fallback) toast(fallbackNote(r, o) + "：" + (r.fallback_reason || ""), "warn", 7000)
   else toast("放大完成 · " + fmtDims(r.width, r.height), "ok")
 }
 function showUpError(msg) {

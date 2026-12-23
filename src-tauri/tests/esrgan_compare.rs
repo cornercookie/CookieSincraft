@@ -6,6 +6,12 @@
 
 use std::path::PathBuf;
 
+#[path = "../src/ai.rs"]
+#[allow(dead_code)]
+mod ai;
+#[path = "../src/ai_ncnn.rs"]
+#[allow(dead_code)]
+mod ai_ncnn;
 #[path = "../src/commands.rs"]
 #[allow(dead_code)]
 mod commands;

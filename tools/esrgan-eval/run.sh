@@ -26,11 +26,11 @@ cp "${HTTPS_PROXY_CA:-/root/.ccr/ca-bundle.crt}" "$ROOT/tools/docker/proxy-ca.cr
 docker build --network host --build-arg HTTPS_PROXY="${HTTPS_PROXY:-}" -t cookiesincraft-verify -f "$ROOT/tools/docker/Dockerfile.verify" "$ROOT/tools/docker" >/dev/null
 mkdir -p "$ROOT/target-docker" "$HOME/.cache/cookiesincraft-cargo"
 docker run --rm --network host -e HTTPS_PROXY="${HTTPS_PROXY:-}" -e https_proxy="${HTTPS_PROXY:-}" \
-  -e CARGO_TARGET_DIR=/work/target-docker -e XDG_RUNTIME_DIR=/tmp -e ESR_IN=/esr/imgs -e ESR_OUT=/esr/out-cur -e ESR_NCNN_DIR=/esr/ncnn \
+  -e CARGO_TARGET_DIR=/work/target-docker -e XDG_RUNTIME_DIR=/tmp -e ESR_IN=/esr/imgs -e ESR_OUT=/esr/out-cur \
   -v "${RUSTUP_HOME:-$HOME/.rustup}:/opt/rustup:ro" -v "${CARGO_HOME:-$HOME/.cargo}/bin:/opt/cargo/bin:ro" \
   -v "$ROOT:/work" -v "$W:/esr" -v "$HOME/.cache/cookiesincraft-cargo:/opt/cargo/registry" -w /work cookiesincraft-verify \
   bash -lc 'cd src && npm ci --no-audit --no-fund >/dev/null && npm run build >/dev/null && cd .. &&
-    cargo test -p cookie-sincraft --test esrgan_compare --test ai_ncnn_prototype -- --nocapture --test-threads=1'
+    node scripts/fetch-realesrgan.mjs --platform ubuntu && cargo test -p cookie-sincraft --test esrgan_compare --test ai_upscale -- --nocapture --test-threads=1'
 FONT=$(docker run --rm cookiesincraft-verify ls /usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc 2>/dev/null || true)
 mkdir -p "$W/fonts/opentype/noto"; [ -n "$FONT" ] && docker run --rm -v "$W/fonts/opentype/noto:/f" cookiesincraft-verify cp "$FONT" /f/
 docker run --rm -v "$W:/esr" -v "$ROOT/tools/esrgan-eval:/scripts:ro" -v "$W/fonts:/usr/share/fonts:ro" esr-eval \

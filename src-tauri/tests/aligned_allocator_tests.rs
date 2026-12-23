@@ -35,6 +35,10 @@ static ALLOC: AlignedAllocator = AlignedAllocator;
 use image::ImageBuffer;
 
 // Pull domain modules into this test crate so their `crate::` paths resolve.
+#[path = "../src/ai.rs"]
+mod ai;
+#[path = "../src/ai_ncnn.rs"]
+mod ai_ncnn;
 #[path = "../src/commands.rs"]
 mod commands;
 #[path = "../src/converter.rs"]
