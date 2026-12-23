@@ -35,10 +35,12 @@ const DEFAULT_JPEG_QUALITY: u8 = 85;
 const ICO_MAX_DIM: u32 = 256;
 
 /// Maximum source image width or height accepted before pixel allocation.
-const MAX_IMAGE_DIM: u32 = 4096;
+const MAX_IMAGE_DIM: u32 = 16384;
 
-/// Maximum decoded pixel buffer accepted before allocation (64 MiB).
-const MAX_DECODED_BYTES: u64 = 64 * 1024 * 1024;
+/// Maximum decoded pixel buffer accepted before allocation (512 MiB).
+/// Raised from 4096 / 64 MiB in task #5 so camera photos (e.g. 6000x4000)
+/// and 8K upscale results can be opened.
+const MAX_DECODED_BYTES: u64 = 512 * 1024 * 1024;
 
 /// Supported image file formats.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -147,8 +149,8 @@ impl Converter {
     ///
     /// Decoding is bounded: the same held file handle is used to read the
     /// header, check dimensions and pixel format, and then decode. Images
-    /// wider or taller than 4096, or whose decoded pixel buffer would exceed
-    /// 64 MiB, are rejected before the full pixel allocation.
+    /// wider or taller than 16384, or whose decoded pixel buffer would exceed
+    /// 512 MiB, are rejected before the full pixel allocation.
     pub fn load_image(path: &Path) -> Result<DynamicImage, ConverterError> {
         let file = File::open(path)
             .map_err(|e| ConverterError::Io(format!("failed to open image {path:?}: {e}")))?;
@@ -323,14 +325,14 @@ impl Converter {
             .ok_or_else(|| "decoded image size calculation overflowed".to_string())?;
         if decoded_bytes > MAX_DECODED_BYTES {
             return Err(format!(
-                "decoded image buffer {decoded_bytes} bytes exceeds the 64 MiB limit"
+                "decoded image buffer {decoded_bytes} bytes exceeds the 512 MiB limit"
             ));
         }
 
         let mut limits = Self::decode_limits();
         limits
             .reserve(decoder.total_bytes())
-            .map_err(|e| format!("decoded image buffer exceeds the 64 MiB limit: {e}"))?;
+            .map_err(|e| format!("decoded image buffer exceeds the 512 MiB limit: {e}"))?;
         decoder
             .set_limits(limits)
             .map_err(|e| format!("image decoder limits rejected the image: {e}"))?;
@@ -386,6 +388,7 @@ impl Converter {
         cancel: Option<&PublicationGate>,
     ) -> Result<(), ConverterError> {
         let quality = Self::resolve_jpeg_quality(format, jpeg_quality)?;
+        let webp_quality = Self::resolve_webp_quality(format, jpeg_quality)?;
         let prepared = Self::prepare_for_format(image, format);
         let image = prepared.as_ref();
 
@@ -408,9 +411,26 @@ impl Converter {
         let result = (|| -> Result<(), ConverterError> {
             let mut writer = BufWriter::new(file);
 
-            image.write_to(&mut writer, output_format).map_err(|e| {
-                ConverterError::Encode(format!("failed to encode image to {staging:?}: {e}"))
-            })?;
+            match webp_quality {
+                // Lossy WebP through libwebp (the `image` 0.24 encoder is
+                // lossless only, which made JPEG -> WebP files several times
+                // larger than the source — task #5).
+                Some(q) => {
+                    let rgba = image.to_rgba8();
+                    let encoded = webp::Encoder::from_rgba(rgba.as_raw(), rgba.width(), rgba.height())
+                        .encode(q as f32);
+                    writer.write_all(&encoded).map_err(|e| {
+                        ConverterError::Io(format!("failed to write staging file {staging:?}: {e}"))
+                    })?;
+                }
+                None => {
+                    image.write_to(&mut writer, output_format).map_err(|e| {
+                        ConverterError::Encode(format!(
+                            "failed to encode image to {staging:?}: {e}"
+                        ))
+                    })?;
+                }
+            }
             writer.flush().map_err(|e| {
                 ConverterError::Io(format!("failed to flush staging file {staging:?}: {e}"))
             })?;
@@ -522,16 +542,43 @@ impl Converter {
     fn prepare_for_format(image: &DynamicImage, format: ImageFormat) -> Cow<'_, DynamicImage> {
         match format {
             ImageFormat::Ico if image.width() > ICO_MAX_DIM || image.height() > ICO_MAX_DIM => {
-                Cow::Owned(image.resize(
-                    ICO_MAX_DIM,
-                    ICO_MAX_DIM,
-                    image::imageops::FilterType::Lanczos3,
+                Cow::Owned(DynamicImage::ImageRgba8(
+                    image
+                        .resize(ICO_MAX_DIM, ICO_MAX_DIM, image::imageops::FilterType::Lanczos3)
+                        .to_rgba8(),
                 ))
+            }
+            ImageFormat::Pnm | ImageFormat::Jpeg | ImageFormat::Bmp if image.color().has_alpha() => {
+                // Formats written without alpha: composite transparent pixels
+                // over white instead of exposing whatever colour sits under
+                // alpha = 0 (usually black) — task #5 bug fix.
+                Cow::Owned(DynamicImage::ImageRgb8(flatten_on_white(image)))
             }
             ImageFormat::Pnm if !matches!(image, DynamicImage::ImageRgb8(_)) => {
                 Cow::Owned(DynamicImage::ImageRgb8(image.to_rgb8()))
             }
+            // ICO stores PNG frames that Windows and the `image` decoder only
+            // accept as 32-bit RGBA (an RGB frame could not be read back).
+            ImageFormat::Ico if !matches!(image, DynamicImage::ImageRgba8(_)) => {
+                Cow::Owned(DynamicImage::ImageRgba8(image.to_rgba8()))
+            }
             _ => Cow::Borrowed(image),
+        }
+    }
+
+    /// Lossy WebP quality: `Some(q)` for 1..=99, `None` (lossless) for 100 or
+    /// when no quality is given. Other formats always return `None`.
+    fn resolve_webp_quality(
+        format: ImageFormat,
+        quality: Option<u8>,
+    ) -> Result<Option<u8>, ConverterError> {
+        match (format, quality) {
+            (ImageFormat::WebP, Some(100)) | (ImageFormat::WebP, None) => Ok(None),
+            (ImageFormat::WebP, Some(q)) if (1..=99).contains(&q) => Ok(Some(q)),
+            (ImageFormat::WebP, Some(q)) => Err(ConverterError::InvalidQuality(format!(
+                "WebP quality {q} is outside the allowed range 1..=100"
+            ))),
+            _ => Ok(None),
         }
     }
 
@@ -555,6 +602,19 @@ impl Converter {
             _ => Ok(DEFAULT_JPEG_QUALITY),
         }
     }
+}
+
+/// Composite an image with alpha over a white background.
+fn flatten_on_white(image: &DynamicImage) -> image::RgbImage {
+    let rgba = image.to_rgba8();
+    let (w, h) = rgba.dimensions();
+    let mut out = image::RgbImage::new(w, h);
+    for (x, y, p) in rgba.enumerate_pixels() {
+        let a = p[3] as u32;
+        let blend = |c: u8| ((c as u32 * a + 255 * (255 - a) + 127) / 255) as u8;
+        out.put_pixel(x, y, image::Rgb([blend(p[0]), blend(p[1]), blend(p[2])]));
+    }
+    out
 }
 
 #[cfg(test)]
@@ -880,10 +940,10 @@ mod tests {
         ));
         image.save(&small).expect("write rgba16 png");
 
-        // 3000 x 3000 x 8 bytes = ~72 MB, over the 64 MiB decoded limit while
-        // still inside the 4096 dimension limit.
+        // 9000 x 9000 x 8 bytes = ~618 MiB, over the 512 MiB decoded limit
+        // while still inside the 16384 dimension limit.
         let mut bytes = std::fs::read(&small).expect("read png");
-        patch_png_dimensions(&mut bytes, 3000, 3000);
+        patch_png_dimensions(&mut bytes, 9000, 9000);
         let huge = tmp.join("huge16.png");
         std::fs::write(&huge, &bytes).expect("write huge png");
 
@@ -894,7 +954,7 @@ mod tests {
             "unexpected: {msg}"
         );
         assert!(
-            msg.contains("64 MiB"),
+            msg.contains("512 MiB"),
             "expected decoded-byte limit, got: {msg}"
         );
     }
@@ -913,7 +973,7 @@ mod tests {
         image.save(&small).expect("write jpeg");
 
         let mut bytes = std::fs::read(&small).expect("read jpeg");
-        patch_jpeg_dimensions(&mut bytes, 5000, 5000);
+        patch_jpeg_dimensions(&mut bytes, 20000, 20000);
         let huge = tmp.join("huge.jpg");
         std::fs::write(&huge, &bytes).expect("write huge jpeg");
 
@@ -980,13 +1040,16 @@ mod tests {
 
     #[test]
     fn test_webp_decode_oversize_fixture() {
-        let bytes = b"RIFF\x12\0\0\0WEBPVP8L\x05\0\0\0\x2f\0\x10\0\0\0";
+        // VP8L header declaring 16000x16000: the decoded
+        // buffer (~732 MiB) is over the 512 MiB limit and must be rejected
+        // from the header alone.
+        let bytes = b"RIFF\x12\0\0\0WEBPVP8L\x05\0\0\0\x2f\x7f\xfe\x9f\x0f\0";
         let result = Converter::load_image_from_bytes(bytes);
         assert!(result.is_err());
         let err = result.unwrap_err().to_string();
         assert!(
-            err.contains("4097x1") && err.contains("exceed"),
-            "error should mention 4097x1 and exceed, got: {err}"
+            err.contains("exceed"),
+            "error should mention the size limit, got: {err}"
         );
     }
 

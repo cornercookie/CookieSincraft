@@ -619,10 +619,12 @@ fn is_derived_output_allowed(state: &AppState, input_path: &Path, output_path: &
 }
 
 /// Validate target dimensions against limits (R5).
-/// Max dimension: 4096x4096, max buffer: 64 MB (RGBA8 = 4 bytes/pixel).
+/// Max dimension: 8192x8192, max buffer: 256 MiB (RGBA8 = 4 bytes/pixel).
+/// Raised from 4096 / 64 MiB in task #5 so 4x and 8K outputs are possible.
+pub const MAX_OUTPUT_DIM: u32 = 8192;
 pub fn validate_dimensions(width: u32, height: u32) -> Result<(), String> {
-    const MAX_DIM: u32 = 4096;
-    const MAX_BUFFER_BYTES: u64 = 64 * 1024 * 1024; // 64 MB
+    const MAX_DIM: u32 = MAX_OUTPUT_DIM;
+    const MAX_BUFFER_BYTES: u64 = 256 * 1024 * 1024; // 256 MiB
 
     if width == 0 || height == 0 {
         return Err("target dimensions must be non-zero".to_string());
@@ -640,7 +642,7 @@ pub fn validate_dimensions(width: u32, height: u32) -> Result<(), String> {
         .ok_or("dimension calculation overflow")?;
     if buffer_bytes > MAX_BUFFER_BYTES {
         return Err(format!(
-            "estimated buffer size {} MB exceeds 64 MB limit",
+            "estimated buffer size {} MB exceeds 256 MB limit",
             buffer_bytes / (1024 * 1024)
         ));
     }
@@ -1893,17 +1895,18 @@ mod tests {
         assert!(!same_file(&original, &other));
     }
 
-    /// R5: validate_dimensions accepts 4096x4096 (exactly at limit).
+    /// R5: validate_dimensions accepts 8192x8192 (exactly at limit).
     #[test]
     fn test_validate_dimensions_at_limit() {
-        assert!(validate_dimensions(4096, 4096).is_ok());
+        assert!(validate_dimensions(8192, 8192).is_ok());
+        assert!(validate_dimensions(7680, 4320).is_ok());
     }
 
-    /// R5: validate_dimensions rejects 4097 in either axis.
+    /// R5: validate_dimensions rejects 8193 in either axis.
     #[test]
     fn test_validate_dimensions_over_limit() {
-        assert!(validate_dimensions(4097, 1024).is_err());
-        assert!(validate_dimensions(1024, 4097).is_err());
+        assert!(validate_dimensions(8193, 1024).is_err());
+        assert!(validate_dimensions(1024, 8193).is_err());
     }
 
     /// R5: validate_dimensions rejects zero dimensions.
@@ -1913,9 +1916,10 @@ mod tests {
         assert!(validate_dimensions(1024, 0).is_err());
     }
 
-    /// R5: validate_dimensions rejects buffer over 64 MB (8192x8192).
+    /// R5: validate_dimensions rejects dimensions past the limit even when
+    /// the other axis is tiny (buffer limit equals 8192x8192 RGBA8).
     #[test]
     fn test_validate_dimensions_buffer_over_limit() {
-        assert!(validate_dimensions(8192, 8192).is_err());
+        assert!(validate_dimensions(16384, 16384).is_err());
     }
 }

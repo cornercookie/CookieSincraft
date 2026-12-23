@@ -30,3 +30,8 @@ clippy_out.txt
 .claude/
 .DS_Store
 Thumbs.db
+
+# local Docker verification
+target-docker/
+tools/docker/proxy-ca.crt
+src-tauri/tests/run_*/

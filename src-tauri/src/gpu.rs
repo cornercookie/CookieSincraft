@@ -105,9 +105,13 @@ struct ParamsUniform {
 }
 
 /// GPU budget limits enforced before every real GPU resource allocation.
-/// Max dimension: 4096. Max buffer: 64 MiB per resource.
-const GPU_MAX_DIM: u32 = 4096;
-const GPU_MAX_BYTES: u64 = 64 * 1024 * 1024; // 64 MiB
+/// Max dimension: 8192 (wgpu default `max_texture_dimension_2d`).
+/// Textures: 512 MiB each. Staging buffers: 256 MiB (wgpu default
+/// `max_buffer_size`). Raised from 4096 / 64 MiB in task #5, which made FSR
+/// fall back to CPU for anything much above 4K.
+const GPU_MAX_DIM: u32 = 8192;
+const GPU_MAX_BYTES: u64 = 512 * 1024 * 1024; // 512 MiB
+const GPU_MAX_STAGING_BYTES: u64 = 256 * 1024 * 1024; // 256 MiB
 
 /// Bytes per pixel for a given texture format.
 fn gpu_format_bytes_per_pixel(format: wgpu::TextureFormat) -> u64 {
@@ -136,7 +140,7 @@ fn check_gpu_texture_budget(
     let bytes = (width as u64) * (height as u64) * gpu_format_bytes_per_pixel(format);
     if bytes > GPU_MAX_BYTES {
         return Err(UpscaleError::BackendUnavailable(format!(
-            "GPU texture '{label}' {width}x{height} {:?} ({bytes} bytes) exceeds 64 MiB budget",
+            "GPU texture '{label}' {width}x{height} {:?} ({bytes} bytes) exceeds 512 MiB budget",
             format
         )));
     }
@@ -154,9 +158,9 @@ fn check_gpu_staging_budget(width: u32, height: u32, label: &str) -> Result<(), 
     let dst_row_bytes = width as usize * 4;
     let dst_padded_row = (dst_row_bytes + 255) / 256 * 256;
     let staging_size = dst_padded_row * height as usize;
-    if staging_size as u64 > GPU_MAX_BYTES {
+    if staging_size as u64 > GPU_MAX_STAGING_BYTES {
         return Err(UpscaleError::BackendUnavailable(format!(
-            "Staging buffer '{label}' {width}x{height} row-aligned ({staging_size} bytes) exceeds 64 MiB budget"
+            "Staging buffer '{label}' {width}x{height} row-aligned ({staging_size} bytes) exceeds 256 MiB budget"
         )));
     }
     Ok(())
@@ -185,11 +189,20 @@ impl GpuUpscaler {
     pub fn new() -> Result<Self, UpscaleError> {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::default());
 
+        // Windows (the shipping target) uses DX12. Other platforms use Vulkan so
+        // the same WGSL passes can be exercised in Linux verification (Mesa
+        // lavapipe in Docker); this does not change Windows behaviour.
+        #[cfg(windows)]
+        let backends = wgpu::Backends::DX12;
+        #[cfg(not(windows))]
+        let backends = wgpu::Backends::VULKAN;
         let adapter = instance
-            .enumerate_adapters(wgpu::Backends::DX12)
+            .enumerate_adapters(backends)
             .into_iter()
             .next()
-            .ok_or_else(|| UpscaleError::BackendUnavailable("no DX12 adapter found".to_string()))?;
+            .ok_or_else(|| {
+                UpscaleError::BackendUnavailable(format!("no {backends:?} GPU adapter found"))
+            })?;
 
         let required_features = wgpu::Features::empty();
         let desc = wgpu::DeviceDescriptor {
@@ -1528,7 +1541,39 @@ impl GpuUpscaler {
     // NIS
     // ========================================================================
 
+    /// NIS entry point. NVScaler itself only covers 1x-2x per axis, so larger
+    /// factors first resize with CPU Lanczos3 to half the target and then run
+    /// NIS for the final 2x (task #5: this pre-scale was documented but not
+    /// implemented, so every >2x NIS job silently fell back to CPU).
     fn execute_nis(
+        &self,
+        job: &UpscaleJob,
+        image: &image::DynamicImage,
+        control: Option<&crate::upscaler::UpscaleControl>,
+    ) -> Result<image::DynamicImage, UpscaleError> {
+        let (src_width, src_height) = image.dimensions();
+        if job.target_width > src_width.saturating_mul(2)
+            || job.target_height > src_height.saturating_mul(2)
+        {
+            let mid_w = ((job.target_width + 1) / 2).max(src_width);
+            let mid_h = ((job.target_height + 1) / 2).max(src_height);
+            let mut pre = job.clone();
+            pre.backend = crate::upscaler::Backend::Cpu;
+            pre.algorithm = Algorithm::Lanczos3;
+            pre.target_width = mid_w;
+            pre.target_height = mid_h;
+            let half = crate::cpu::CpuUpscaler.upscale(&pre, image)?;
+            if let Some(c) = control {
+                if c.is_cancelled() {
+                    return Err(UpscaleError::Cancelled("NIS cancelled".to_string()));
+                }
+            }
+            return self.execute_nis_core(job, &half, control);
+        }
+        self.execute_nis_core(job, image, control)
+    }
+
+    fn execute_nis_core(
         &self,
         job: &UpscaleJob,
         image: &image::DynamicImage,

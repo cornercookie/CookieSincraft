@@ -54,23 +54,19 @@ fn saturate(x: f32) -> f32 {
     return clamp(x, 0.0, 1.0);
 }
 
-fn luma_at(ix: i32, iy: i32, sw: i32, sh: i32) -> f32 {
+fn rgba_at(ix: i32, iy: i32, sw: i32, sh: i32) -> vec4<f32> {
     let x = clamp(ix, 0, sw - 1);
     let y = clamp(iy, 0, sh - 1);
-    return getY(textureLoad(source, vec2<i32>(x, y), 0));
+    return textureLoad(source, vec2<i32>(x, y), 0);
 }
 
-fn dot6(phase: i32, a0: f32, a1: f32, a2: f32, a3: f32, a4: f32, a5: f32) -> f32 {
-    // Row-major 64x8 table. Flat index: DX12 FXC rejects dynamic indexing of array<array<f32, 8>, 64>.
-    let base = phase * 8;
-    return a0 * coef_scale[base + 0] + a1 * coef_scale[base + 1] + a2 * coef_scale[base + 2]
-        + a3 * coef_scale[base + 3] + a4 * coef_scale[base + 4] + a5 * coef_scale[base + 5];
-}
-
-fn usm6(phase: i32, a0: f32, a1: f32, a2: f32, a3: f32, a4: f32, a5: f32) -> f32 {
-    let base = phase * 8;
-    return a0 * coef_usm[base + 0] + a1 * coef_usm[base + 1] + a2 * coef_usm[base + 2]
-        + a3 * coef_usm[base + 3] + a4 * coef_usm[base + 4] + a5 * coef_usm[base + 5];
+fn coef(table: i32, phase: i32, tap: i32) -> f32 {
+    // Row-major 64x8 table. Flat index: DX12 FXC rejects dynamic indexing of
+    // array<array<f32, 8>, 64>.
+    if table == 0 {
+        return coef_scale[phase * 8 + tap];
+    }
+    return coef_usm[phase * 8 + tap];
 }
 
 @compute @workgroup_size(16, 16)
@@ -100,77 +96,47 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let phase_y_int = clamp(i32(floor(phase_y)), 0, kPhaseCount - 1);
     let sw = i32(params.src_width);
     let sh = i32(params.src_height);
-
     let x0 = src_x_int - 2;
     let y0 = src_y_int - 2;
-    let p00 = luma_at(x0, y0, sw, sh);
-    let p01 = luma_at(x0 + 1, y0, sw, sh);
-    let p02 = luma_at(x0 + 2, y0, sw, sh);
-    let p03 = luma_at(x0 + 3, y0, sw, sh);
-    let p04 = luma_at(x0 + 4, y0, sw, sh);
-    let p05 = luma_at(x0 + 5, y0, sw, sh);
-    let p10 = luma_at(x0, y0 + 1, sw, sh);
-    let p11 = luma_at(x0 + 1, y0 + 1, sw, sh);
-    let p12 = luma_at(x0 + 2, y0 + 1, sw, sh);
-    let p13 = luma_at(x0 + 3, y0 + 1, sw, sh);
-    let p14 = luma_at(x0 + 4, y0 + 1, sw, sh);
-    let p15 = luma_at(x0 + 5, y0 + 1, sw, sh);
-    let p20 = luma_at(x0, y0 + 2, sw, sh);
-    let p21 = luma_at(x0 + 1, y0 + 2, sw, sh);
-    let p22 = luma_at(x0 + 2, y0 + 2, sw, sh);
-    let p23 = luma_at(x0 + 3, y0 + 2, sw, sh);
-    let p24 = luma_at(x0 + 4, y0 + 2, sw, sh);
-    let p25 = luma_at(x0 + 5, y0 + 2, sw, sh);
-    let p30 = luma_at(x0, y0 + 3, sw, sh);
-    let p31 = luma_at(x0 + 1, y0 + 3, sw, sh);
-    let p32 = luma_at(x0 + 2, y0 + 3, sw, sh);
-    let p33 = luma_at(x0 + 3, y0 + 3, sw, sh);
-    let p34 = luma_at(x0 + 4, y0 + 3, sw, sh);
-    let p35 = luma_at(x0 + 5, y0 + 3, sw, sh);
-    let p40 = luma_at(x0, y0 + 4, sw, sh);
-    let p41 = luma_at(x0 + 1, y0 + 4, sw, sh);
-    let p42 = luma_at(x0 + 2, y0 + 4, sw, sh);
-    let p43 = luma_at(x0 + 3, y0 + 4, sw, sh);
-    let p44 = luma_at(x0 + 4, y0 + 4, sw, sh);
-    let p45 = luma_at(x0 + 5, y0 + 4, sw, sh);
-    let p50 = luma_at(x0, y0 + 5, sw, sh);
-    let p51 = luma_at(x0 + 1, y0 + 5, sw, sh);
-    let p52 = luma_at(x0 + 2, y0 + 5, sw, sh);
-    let p53 = luma_at(x0 + 3, y0 + 5, sw, sh);
-    let p54 = luma_at(x0 + 4, y0 + 5, sw, sh);
-    let p55 = luma_at(x0 + 5, y0 + 5, sw, sh);
 
-    let r0 = dot6(phase_y_int, p00, p01, p02, p03, p04, p05);
-    let r1 = dot6(phase_y_int, p10, p11, p12, p13, p14, p15);
-    let r2 = dot6(phase_y_int, p20, p21, p22, p23, p24, p25);
-    let r3 = dot6(phase_y_int, p30, p31, p32, p33, p34, p35);
-    let r4 = dot6(phase_y_int, p40, p41, p42, p43, p44, p45);
-    let r5 = dot6(phase_y_int, p50, p51, p52, p53, p54, p55);
-    let y = dot6(phase_x_int, r0, r1, r2, r3, r4, r5);
-    let y_usm = usm6(phase_y_int, p20, p21, p22, p23, p24, p25);
+    // Separable 6-tap NIS scaling filter applied to RGBA (task #5 fix: the
+    // earlier port filtered luma only and rebuilt colour from the nearest
+    // source pixel, which produced stair-stepped edges; it also used the
+    // vertical phase for horizontal taps).
+    // rows[j] = horizontally filtered row j (phase_x); then vertical (phase_y).
+    var scaled = vec4<f32>(0.0);
+    var usm_h = 0.0;
+    var rows_y: array<f32, 6>;
+    for (var j = 0; j < 6; j = j + 1) {
+        var row = vec4<f32>(0.0);
+        var row_usm = 0.0;
+        for (var i = 0; i < 6; i = i + 1) {
+            let px = rgba_at(x0 + i, y0 + j, sw, sh);
+            row = row + px * coef(0, phase_x_int, i);
+            row_usm = row_usm + getY(px) * coef(1, phase_x_int, i);
+        }
+        scaled = scaled + row * coef(0, phase_y_int, j);
+        usm_h = usm_h + row_usm * coef(0, phase_y_int, j);
+        rows_y[j] = getY(row);
+    }
+    var usm_v = 0.0;
+    for (var j = 0; j < 6; j = j + 1) {
+        usm_v = usm_v + rows_y[j] * coef(1, phase_y_int, j);
+    }
+    let y = getY(scaled);
+    let y_usm = usm_h + usm_v;
 
     // Sharpness mapping: sharpness - 0.5 (NIS_Config.h:167), 0.5 = midpoint.
     let sharp = params.sharpness - 0.5;
     // Strength scaled (simplified from NIS_Config.h kSharpStrengthScale/Min).
-    let strength = 0.4 + sharp * 1.2 * 1.25; // mirror kSharpStrengthMin/MaxScale shape
-    let limit = 0.14 + sharp * 0.32 * 1.25;   // mirror kSharpLimitMin/MaxScale shape
+    let strength = 0.4 + sharp * 1.2 * 1.25;
+    let limit = 0.14 + sharp * 0.32 * 1.25;
     let y_usm_scaled = clamp(y_usm * strength, -limit, limit);
 
     // LTI reduction (ringing reduction) — simplified.
     let lti = 1.0 - saturate((abs(y - 0.5) - 0.45) * (1.0 / 0.45));
-    let y_out = y + y_usm_scaled * lti;
-
-    // Clamp output to [0, 1] (LDR).
-    let y_clamped = saturate(y_out);
-
-    // Reconstruct color: scale chroma by luma ratio (simple approach).
-    let center = textureLoad(source, vec2<i32>(clamp(src_x_int, 0, sw - 1), clamp(src_y_int, 0, sh - 1)), 0);
-    let center_y = getY(center);
-    let ratio = select(1.0, y_clamped / center_y, center_y > 0.0001);
-    let out_rgb = center.rgb * ratio;
-
-    // Alpha: source alpha bilinear (sample centre).
-    let out_a = center.a;
+    let out_rgb = clamp(scaled.rgb + vec3<f32>(y_usm_scaled * lti), vec3<f32>(0.0), vec3<f32>(1.0));
+    let out_a = clamp(scaled.a, 0.0, 1.0);
 
     textureStore(dest, pos, vec4<f32>(out_rgb, out_a));
 }

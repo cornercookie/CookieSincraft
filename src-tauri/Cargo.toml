@@ -16,6 +16,8 @@ serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 image = { version = "0.24", features = ["png", "jpeg", "gif", "pnm", "tiff", "bmp", "ico", "hdr"] }
 image-webp = "0.2.4"
+# Lossy WebP encoding (libwebp, compiled from source by the build script).
+webp = { version = "0.3", default-features = false }
 fast_image_resize = "0.7"
 wgpu = { version = "0.19", features = ["dx12", "vulkan-portability"] }
 bytemuck = { version = "1.14", features = ["derive"] }

@@ -1,10 +1,9 @@
 name: CI
 
+# Manual only: day-to-day verification runs locally in Docker
+# (tools/ci/docker-verify.sh) to avoid GitHub Actions usage limits.
 on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
+  workflow_dispatch:
 
 jobs:
   fmt:

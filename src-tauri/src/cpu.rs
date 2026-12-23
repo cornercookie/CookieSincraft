@@ -29,8 +29,8 @@ use image::GenericImageView;
 
 use crate::upscaler::{Algorithm, Backend, UpscaleControl, UpscaleError, UpscaleJob, Upscaler};
 
-/// Maximum size of an internal resize buffer (64 MiB).
-const INTERNAL_BUFFER_LIMIT: usize = 64 * 1024 * 1024;
+/// Maximum size of an internal resize buffer (512 MiB; 64 MiB before task #5).
+const INTERNAL_BUFFER_LIMIT: usize = 512 * 1024 * 1024;
 
 /// Source rows handled per horizontal band.
 const BAND_ROWS: u32 = 64;
@@ -248,7 +248,7 @@ fn convolution_with_control(
         .ok_or_else(|| UpscaleError::Unknown("internal resize buffer size overflow".to_string()))?;
     if need_horizontal && intermediate_bytes > INTERNAL_BUFFER_LIMIT {
         return Err(UpscaleError::Unknown(format!(
-            "internal resize buffer of {intermediate_bytes} bytes exceeds the 64 MiB limit"
+            "internal resize buffer of {intermediate_bytes} bytes exceeds the 512 MiB limit"
         )));
     }
 
@@ -493,13 +493,14 @@ mod tests {
     }
 
     #[test]
-    fn cpu_resize_rejects_internal_buffer_over_64_mib() {
-        let job = make_job(Algorithm::Lanczos3, 16385, 1024);
-        let image = make_image(1024, 1024);
+    fn cpu_resize_rejects_internal_buffer_over_limit() {
+        // 70000 x 2048 x 4 bytes = ~547 MiB intermediate.
+        let job = make_job(Algorithm::Lanczos3, 70000, 2048);
+        let image = make_image(64, 2048);
         let result = CpuUpscaler.upscale(&job, &image);
         match result {
             Err(UpscaleError::Unknown(message)) => {
-                assert!(message.contains("64 MiB"), "unexpected message: {message}");
+                assert!(message.contains("512 MiB"), "unexpected message: {message}");
             }
             other => panic!("expected buffer-limit error, got {other:?}"),
         }

@@ -176,30 +176,15 @@ fn backend_algorithm_enums_and_trait_methods() {
 
 #[test]
 fn validate_dimensions_boundary_values() {
-    // 4096x4096 = exactly 64 MB buffer (16,777,216 pixels * 4 bytes)
-    assert!(
-        validate_dimensions(4096, 4096).is_ok(),
-        "4096x4096 should be allowed"
-    );
+    // Task #5 limits: 8192 per side, 256 MiB RGBA8 (= 8192x8192).
+    assert!(validate_dimensions(8192, 8192).is_ok(), "8192x8192 allowed");
+    assert!(validate_dimensions(7680, 4320).is_ok(), "8K UHD allowed");
 
-    // 4097x4097 exceeds dimension limit
-    let err = validate_dimensions(4097, 4097).expect_err("4097x4097 should be rejected");
-    assert!(
-        err.contains("4096"),
-        "error should mention max dimension 4096"
-    );
+    let err = validate_dimensions(8193, 8193).expect_err("8193x8193 should be rejected");
+    assert!(err.contains("8192"), "error should mention max dimension 8192");
 
-    // 8192x8192 exceeds dimension limit (checked before buffer limit)
-    let err = validate_dimensions(8192, 8192).expect_err("8192x8192 should be rejected");
-    assert!(
-        err.contains("4096"),
-        "error should mention max dimension 4096"
-    );
-
-    // Test buffer limit with dimensions under 4096 but over 64 MB
-    // 4096x4096 = 64 MB exactly, so we need dimensions slightly over that
-    // But since 4096 is the max dimension, we can't test buffer limit independently
-    // The buffer limit is enforced at the 4096x4096 boundary
+    let err = validate_dimensions(16384, 100).expect_err("16384 wide should be rejected");
+    assert!(err.contains("8192"), "error should mention max dimension 8192");
 }
 
 #[test]
@@ -213,11 +198,11 @@ fn validate_dimensions_zero_rejected() {
 
 #[test]
 fn validate_dimensions_checked_mul_overflow() {
-    // u32::MAX exceeds dimension limit (4096), so dimension check triggers first
+    // u32::MAX exceeds dimension limit (8192), so dimension check triggers first
     let err = validate_dimensions(u32::MAX, u32::MAX).expect_err("overflow should be rejected");
     assert!(
-        err.contains("4096"),
-        "error should mention max dimension 4096: {}",
+        err.contains("8192"),
+        "error should mention max dimension 8192: {}",
         err
     );
 }
@@ -404,7 +389,7 @@ fn gpu_dispatch_writes_target_size_png() {
         Ok(gpu) => gpu,
         Err(e) => {
             let msg = e.to_string();
-            if msg.contains("no DX12") || msg.contains("no adapter") {
+            if msg.contains("no DX12") || msg.contains("no adapter") || msg.contains("GPU adapter found") {
                 eprintln!("skip gpu_dispatch_writes_target_size_png: {msg}");
                 return;
             }
@@ -474,7 +459,7 @@ fn gpu_or_skip(test_name: &str) -> Option<GpuUpscaler> {
         Ok(gpu) => Some(gpu),
         Err(e) => {
             let msg = e.to_string();
-            if msg.contains("no DX12") || msg.contains("no adapter") {
+            if msg.contains("no DX12") || msg.contains("no adapter") || msg.contains("GPU adapter found") {
                 eprintln!("skip {test_name}: {msg}");
                 None
             } else {
