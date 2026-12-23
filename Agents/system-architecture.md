@@ -2,9 +2,9 @@
 
 | 文件資訊 | 內容 |
 | --- | --- |
-| 版本／建立／更新 | v1.6／2026-11-27／2026-12-23 |
-| 變更摘要 | v1.6（任務 #5）：新增 `webp` 0.3（libwebp 有損編碼，C 原始碼由 cc 編譯）；非 Windows 平台 GPU 改用 Vulkan（Windows 仍為 DX12），供 Docker 以 Mesa lavapipe 執行 WGSL；本機 Docker 驗證 `tools/ci/docker-verify.sh` 取代 GitHub Actions 自動觸發；前端拆為 `src/lib/` 模組；版本 0.3.0。舊摘要：v1.5 依 opencode-gpu-port.md 增加 GPU 演算法：FSR 1.0（EASU＋RCAS，`fsr_easu.wgsl`／`fsr_rcas.wgsl`，上游 commit a21ffb8）、NIS（`nis_scaler.wgsl`，上傳 64×8 係數並由 NVScaler 索引，上游 commit 35e13ba）、Anime4K CNN x2 M（`anime4k_cnn_passes/` 9 個 pass，上游 commit 7684e95），並與 Bilinear 共用 wgpu 裝置、錯誤旗標與錯誤區域（`gpu.rs`）；新增 `scripts/glsl_to_wgsl_anime4k.py` 轉換腳本與其產物。`error_flag` 與 `on_uncaptured_error` 為同一 Arc；GPU 失敗回 `Err`，由 `commands.rs` 改跑 CPU Lanczos3。測試 1–3 已通過，視為「已移植」。 |
-| 權威來源 | `Cargo.toml`、`src-tauri/Cargo.toml`、`Cargo.lock`、`src-tauri/tauri.conf.json`、`src/package.json`、`src/vite.config.js`、`src-tauri/src/main.rs`、`src-tauri/src/gpu.rs`、`src-tauri/src/cpu.rs`、`src-tauri/shaders/bilinear.wgsl`、`src-tauri/shaders/fsr_easu.wgsl`、`src-tauri/shaders/fsr_rcas.wgsl`、`src-tauri/shaders/nis_scaler.wgsl`、`src-tauri/shaders/anime4k_cnn_passes/*.wgsl`、`scripts/glsl_to_wgsl_anime4k.py` |
+| 版本／建立／更新 | v1.7／2026-11-27／2026-12-24 |
+| 變更摘要 | v1.7（任務 #7）：新增 Real-ESRGAN AI 放大：官方 `realesrgan-ncnn-vulkan`（20220424 版）以 Tauri `externalBin` sidecar 隨安裝檔附上，模型 `realesr-animevideov3`（x2/x3/x4）與 `realesrgan-x4plus` 放 `resources`；`scripts/fetch-realesrgan.mjs` 下載並檢查 SHA-256 到 `src-tauri/binaries/`（不進版控，編譯前必跑）；Windows 另附 `vcomp140.dll`（`tauri.windows.conf.json`）；版本 0.4.0。 v1.6（任務 #5）：新增 `webp` 0.3（libwebp 有損編碼，C 原始碼由 cc 編譯）；非 Windows 平台 GPU 改用 Vulkan（Windows 仍為 DX12），供 Docker 以 Mesa lavapipe 執行 WGSL；本機 Docker 驗證 `tools/ci/docker-verify.sh` 取代 GitHub Actions 自動觸發；前端拆為 `src/lib/` 模組；版本 0.3.0。舊摘要：v1.5 依 opencode-gpu-port.md 增加 GPU 演算法：FSR 1.0（EASU＋RCAS，`fsr_easu.wgsl`／`fsr_rcas.wgsl`，上游 commit a21ffb8）、NIS（`nis_scaler.wgsl`，上傳 64×8 係數並由 NVScaler 索引，上游 commit 35e13ba）、Anime4K CNN x2 M（`anime4k_cnn_passes/` 9 個 pass，上游 commit 7684e95），並與 Bilinear 共用 wgpu 裝置、錯誤旗標與錯誤區域（`gpu.rs`）；新增 `scripts/glsl_to_wgsl_anime4k.py` 轉換腳本與其產物。`error_flag` 與 `on_uncaptured_error` 為同一 Arc；GPU 失敗回 `Err`，由 `commands.rs` 改跑 CPU Lanczos3。測試 1–3 已通過，視為「已移植」。 |
+| 權威來源 | `Cargo.toml`、`src-tauri/Cargo.toml`、`Cargo.lock`、`src-tauri/tauri.conf.json`、`src/package.json`、`src/vite.config.js`、`src-tauri/src/main.rs`、`src-tauri/src/gpu.rs`、`src-tauri/src/cpu.rs`、`src-tauri/shaders/bilinear.wgsl`、`src-tauri/shaders/fsr_easu.wgsl`、`src-tauri/shaders/fsr_rcas.wgsl`、`src-tauri/shaders/nis_scaler.wgsl`、`src-tauri/shaders/anime4k_cnn_passes/*.wgsl`、`scripts/glsl_to_wgsl_anime4k.py`、`src-tauri/src/ai.rs`、`src-tauri/src/ai_ncnn.rs`、`src-tauri/tauri.windows.conf.json`、`scripts/fetch-realesrgan.mjs` |
 
 ## 技術堆疊
 
@@ -18,6 +18,7 @@
 | GPU 放大 | `wgpu` 0.19.4（啟用 dx12、vulkan-portability）＋ WGSL 運算著色器 | 不依賴特定廠商 SDK 即可在 GPU 執行 |
 | 檔案對話框 | `rfd` 0.13.0 | 後端直接取得實體路徑 |
 | 預覽傳輸 | `base64` 0.22 | 預覽以 data URL 傳給前端，免開檔案存取權限 |
+| AI 放大 | `realesrgan-ncnn-vulkan` 20220424（ncnn＋Vulkan，MIT）＋ Real-ESRGAN 官方模型（BSD-3） | 安裝檔只多約 35 MB，NVIDIA／AMD／Intel 都能跑，分塊與顯示記憶體控管內建；評估見 docs/[#6] |
 
 `Cargo.toml` 中的 Tauri 相依宣告為 `2.0.0-beta`，實際解析版本以 `Cargo.lock` 為準。
 
@@ -31,6 +32,8 @@
 | `src-tauri/shaders/` | 著色器：`bilinear.wgsl`（雙線性）、`fsr_easu.wgsl`／`fsr_rcas.wgsl`（FSR 1.0 兩 pass）、`nis_scaler.wgsl`（NIS NVScaler，binding 4/5 為係數緩衝）、`anime4k_cnn_passes/`（Anime4K CNN x2 M，9 個 pass，由 `scripts/glsl_to_wgsl_anime4k.py` 從上游 GLSL 機械產生）。程式以 `include_str!` 嵌入 `gpu.rs`。 |
 | `src-tauri/tests/integration_test.rs` | 整合測試，不再宣告全域配置器；對齊配置器測試移至 `aligned_allocator_tests.rs` |
 | `src-tauri/tests/aligned_allocator_tests.rs` | 新增：獨立測試二進制檔，宣告 `#[global_allocator]` 僅作用於本二進制 |
+| `src-tauri/src/ai.rs`、`ai_ncnn.rs` | AI 放大：倍率規劃、透明度、sidecar 子程序（進度、取消、無 Vulkan 偵測） |
+| `src-tauri/binaries/` | `fetch-realesrgan.mjs` 產生，不進版控：`realesrgan-ncnn-vulkan-<target-triple>[.exe]`、`realesrgan-models/`、`vcomp140.dll`（Windows）、`THIRD_PARTY_NOTICES.txt` |
 | `src-tauri/icons/` | 應用程式與系統匣圖示 |
 | `src-tauri/gen/` | 前端建置產物與 Tauri 產生的 schema，不進版控 |
 | `target/` | Rust 建置產物與安裝檔，不進版控 |
@@ -52,6 +55,8 @@
 
 ```mermaid
 flowchart LR
+    z["node scripts/fetch-realesrgan.mjs"] --> zb["src-tauri/binaries/<br/>sidecar＋模型"]
+    zb --> c
     a["src/ 執行 npm run build"] --> b["src-tauri/gen/dist"]
     b --> c["根目錄執行 tauri build"]
     c --> d["target/release/cookie-sincraft.exe"]
@@ -93,6 +98,7 @@ flowchart TB
 - **GPU：** 每次放大都重新建立 wgpu 實例、介面卡與裝置，不快取（`gpu.rs:215`）。只列舉 DX12 介面卡並取第一個（`gpu.rs:219`）；沒有 DX12 介面卡時回傳「backend unavailable」。來源列以 256 bytes 對齊上傳，16×16 工作群組運算後複製到暫存緩衝區讀回。三個演算法共用同一套繫結配置與參數緩衝區。
 - **GPU：** 每次放大都重新建立 wgpu 實例、介面卡與裝置，不快取（`gpu.rs`）。只列舉 DX12 介面卡並取第一個；沒有 DX12 介面卡時回傳「backend unavailable」。來源列以 256 bytes 對齊上傳，16×16 工作群組運算後複製到暫存緩衝區讀回。各演算法共用同一套繫結配置（單紋理 pass 與 NIS 雙係數緩衝 pass、Anime4K 雙來源 pass）與參數緩衝區。
 - **GPU 著色器：** `bilinear.wgsl`、`fsr_easu.wgsl`、`fsr_rcas.wgsl`、`nis_scaler.wgsl` 與 `anime4k_cnn_passes/` 9 個 pass 的 `@binding` 與 Rust bind group layout 對齊（binding 0 材質、1 sampler、2 storage、3 uniform；NIS 額外 binding 4/5 為唯讀係數儲存緩衝；Anime4K 7/8 用雙來源繫結）。FSR 1.0 EASU 以 `textureLoad`＋邊界夾取實作 12-tap（非 3×3 銳化），中繼 rgba16float，RGB 走 FSR、alpha 以原圖雙線性；RCAS sharpness＝exp2(-stops)，預設 `RCAS_DEFAULT_STOPS`（非上游指定預設），alpha 穿透。NIS 上傳 64×8 係數並由 WGSL 索引（非死表），單軸 1×–2×。Anime4K 權重機械複製自上游 GLSL（如 `0.16265294`）。`create_shader_module_safe` / `create_compute_pipeline_safe` 以 `catch_unwind` 將 wgpu 驗證 panic 轉成 `Err`，`error_flag` 為 `on_uncaptured_error` 寫入的同一 Arc。GPU 失敗時備援 CPU Lanczos3。
+- **AI（Real-ESRGAN，v1.7）：** `Backend::Ai` 由 `AiUpscaler`（`ai.rs`）處理：依目標倍率選模型倍數（動漫 x2/x3/x4 取最小足夠者、照片固定 x4），模型輸出會超過 8192／256 MiB 時先把輸入以 Lanczos3 縮小；RGB 寫入 `%TEMP%/cookiesincraft/ai-<pid>-<n>/` 暫存 PNG 後以 `std::process::Command` 啟動 sidecar（Windows 加 `CREATE_NO_WINDOW`），解析 stderr 百分比回報進度，取消時 kill 子程序；最後 Lanczos3 收到精確尺寸，alpha 另以 Lanczos3 放大後合回。sidecar 位置：主程式同資料夾；模型：`resource_dir()/realesrgan-models`（Windows 為安裝資料夾）。
 - **CPU：** 強制使用純量路徑 `CpuExtensions::None`（`cpu.rs:111`），避開 `fast_image_resize` 的 AVX2／SSE4 路徑在 Lanczos3 讀取未對齊係數時 panic；來源像素另複製到 16-byte 對齊緩衝區（`cpu.rs:71`）。
 - **執行緒：** 大部分指令為同步函式（未標 `async`），依 Tauri 2 規則在主執行緒執行；`upscale` 已為非同步（`pub async fn`），透過 `tokio::task::spawn_blocking` 在背景執行放大，並以 `Channel<UpscaleProgress>` 回報進度，放大期間視窗可回應。`batch_upscale` 亦為非同步，透過 `batch_progress` 事件回報批次總進度。一次處理一個放大工作（`running_jobs` 互斥），期間無法發起新的單次 `upscale`。
 

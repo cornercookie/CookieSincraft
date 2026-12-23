@@ -9,6 +9,7 @@ fn tauri_command_flows() {
     folder_flows::batch_convert_skip_policy_and_lossy_webp(&app);
     folder_flows::batch_upscale_keeps_each_aspect_ratio(&app);
     folder_flows::single_upscale_scale_mode_and_conflict_rename(&app);
+    folder_flows::ai_upscale_single_batch_and_fallback(&app);
 }
 
 #[cfg(test)]
@@ -404,6 +405,96 @@ mod folder_flows {
         assert_eq!(image::image_dimensions(out.join("tall_long.png")).unwrap(), (120, 200));
         let _ = std::fs::remove_dir_all(&dir);
         let _ = std::fs::remove_dir_all(&out);
+    }
+
+    /// Task #7: AI upscale through the real commands and the bundled sidecar
+    /// (tauri-build copied it next to the test binary's parent; skipped when
+    /// `scripts/fetch-realesrgan.mjs` has not been run).
+    pub(super) fn ai_upscale_single_batch_and_fallback(app: &tauri::App) {
+        use crate::converter::ImageFormat;
+        let exe_dir = std::env::current_exe().unwrap().parent().unwrap().to_path_buf();
+        let side = crate::ai::locate(&exe_dir, None);
+        if !side.exe.is_file() {
+            eprintln!("[ai] sidecar not built next to the test binary: AI flow skipped");
+            return;
+        }
+        let dir = temp("ai");
+        let src = dir.join("art.png");
+        save(&gradient(40, 30), &src, ImageFormat::Png);
+        let state = app.state::<AppState>();
+        state.allow_read(&src.to_string_lossy());
+        let job = |out: &str, algorithm: &str, size: SizeSpec| UpscaleJobDto {
+            input_path: src.to_string_lossy().to_string(),
+            output_path: dir.join(out).to_string_lossy().to_string(),
+            backend: "ai".into(),
+            algorithm: algorithm.into(),
+            target_width: 0,
+            target_height: 0,
+            jpeg_quality: None,
+            overwrite: false,
+            size: Some(size),
+            conflict: Some(ConflictPolicy::Rename),
+        };
+
+        // Single image, anime model, 2.5x (model x3 then Lanczos3) -> 100x75, no fallback.
+        let (chan, events) = channel::<UpscaleProgress>();
+        let r = tauri::async_runtime::block_on(upscale(
+            job("art_ai.png", "realesrgan-anime", SizeSpec::Scale { factor: 2.5 }),
+            chan,
+            state.clone(),
+            app.handle().clone(),
+        ))
+        .unwrap();
+        assert_eq!((r.width, r.height), (100, 75));
+        assert!(!r.used_fallback, "{:?}", r.fallback_reason);
+        assert_eq!(image::image_dimensions(dir.join("art_ai.png")).unwrap(), (100, 75));
+        assert!(events.lock().unwrap().iter().any(|e| matches!(e, UpscaleProgress::Completed { .. })));
+
+        // Batch, photo model, long edge 100 for two images.
+        let wide = dir.join("wide.jpg");
+        save(&gradient(48, 24), &wide, ImageFormat::Jpeg);
+        state.allow_read(&wide.to_string_lossy());
+        let items = vec![
+            BatchItemDto { input_path: src.to_string_lossy().to_string(), output_path: Some(dir.join("b1.png").to_string_lossy().to_string()) },
+            BatchItemDto { input_path: wide.to_string_lossy().to_string(), output_path: Some(dir.join("b2.jpg").to_string_lossy().to_string()) },
+        ];
+        let (chan, events) = channel::<BatchProgress>();
+        let dto = BatchUpscaleDto {
+            items,
+            backend: "ai".into(),
+            algorithm: "realesrgan-photo".into(),
+            keep_aspect_ratio: false,
+            target_width: 0,
+            target_height: 0,
+            quality: Some(90),
+            size: Some(SizeSpec::LongEdge { px: 100 }),
+            conflict: ConflictPolicy::Rename,
+        };
+        tauri::async_runtime::block_on(batch_upscale(dto, chan, state.clone(), app.handle().clone())).unwrap();
+        let ev = events.lock().unwrap();
+        assert!(matches!(ev.last(), Some(BatchProgress::Completed { successes: 2, failures: 0, .. })), "{ev:?}");
+        drop(ev);
+        assert_eq!(image::image_dimensions(dir.join("b1.png")).unwrap(), (100, 75));
+        assert_eq!(image::image_dimensions(dir.join("b2.jpg")).unwrap(), (100, 50));
+
+        // No Vulkan driver: the anime model falls back (Anime4K or CPU Lanczos3) and says so.
+        std::env::set_var("VK_ICD_FILENAMES", "/nonexistent/icd.json");
+        let (chan, events) = channel::<UpscaleProgress>();
+        let r = tauri::async_runtime::block_on(upscale(
+            job("art_fb.png", "realesrgan-anime", SizeSpec::Scale { factor: 2.0 }),
+            chan,
+            state.clone(),
+            app.handle().clone(),
+        ));
+        std::env::remove_var("VK_ICD_FILENAMES");
+        let r = r.unwrap();
+        assert!(r.used_fallback);
+        let reason = r.fallback_reason.clone().unwrap_or_default();
+        assert!(reason.contains("AI 放大無法使用"), "{reason}");
+        assert_eq!((r.width, r.height), (80, 60));
+        assert!(events.lock().unwrap().iter().any(|e| matches!(e, UpscaleProgress::Progress { stage, .. } if stage.as_str() == "fallback")));
+        eprintln!("[ai] fallback reason: {reason}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     pub(super) fn single_upscale_scale_mode_and_conflict_rename(app: &tauri::App) {

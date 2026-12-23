@@ -1,0 +1,8 @@
+[
+  {"wait": 1200},
+  {"js": "document.getElementById('upDrop').click()", "wait": 900},
+  {"js": "document.querySelectorAll('#upOptions .algo')[0].click()", "wait": 500, "shot": "ai-01-選擇AI動漫.png"},
+  {"js": "document.getElementById('upStart').click()", "wait": 2600, "shot": "ai-02-放大完成.png"},
+  {"js": "document.querySelector('[data-page=settings]') && document.querySelector('[data-page=settings]').click()", "wait": 800},
+  {"js": "var p=document.getElementById('page-settings'); if(p) p.scrollTop=9999; document.querySelector('.content').scrollTop=9999", "wait": 600, "shot": "ai-03-設定頁說明與授權.png"}
+]

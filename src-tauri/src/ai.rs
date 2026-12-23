@@ -45,6 +45,15 @@ pub const MODELS_DIR: &str = "realesrgan-models";
 /// executable and resources under the resource directory (the install folder on
 /// Windows). Falls back to the executable folder for both.
 pub fn locate(exe_dir: &Path, resource_dir: Option<&Path>) -> NcnnSidecar {
+    let mut exe_dir = exe_dir.to_path_buf();
+    // Debug builds only: `cargo test` binaries live in target/<profile>/deps while
+    // tauri-build copies the sidecar to target/<profile>/.
+    if cfg!(debug_assertions) && !exe_dir.join(sidecar_file_name()).is_file() {
+        if let Some(parent) = exe_dir.parent().filter(|p| p.join(sidecar_file_name()).is_file()) {
+            exe_dir = parent.to_path_buf();
+        }
+    }
+    let exe_dir = exe_dir.as_path();
     let exe = exe_dir.join(sidecar_file_name());
     let models_dir = resource_dir
         .map(|r| r.join(MODELS_DIR))

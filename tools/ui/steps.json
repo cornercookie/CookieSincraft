@@ -1,7 +1,7 @@
 [
   {"wait": 1200, "shot": "01-upscale-empty.png"},
   {"js": "document.getElementById('upDrop').click()", "wait": 900, "shot": "02-upscale-loaded.png"},
-  {"js": "document.querySelectorAll('#upOptions .algo')[1].click(); document.querySelectorAll('#upOptions .chip')[2].click()", "wait": 500},
+  {"js": "document.querySelectorAll('#upOptions .algo')[3].click(); document.querySelectorAll('#upOptions .chip')[2].click()", "wait": 500},
   {"js": "document.getElementById('upStart').click()", "wait": 2600, "shot": "03-upscale-done.png"},
   {"js": "document.querySelector('.content').scrollTop=0; document.getElementById('page-upscale').scrollTop=9999", "wait": 600, "shot": "04-upscale-compare.png"},
   {"js": "document.querySelector('[data-page=batch-convert]').click()", "wait": 700, "shot": "05-batch-convert-empty.png"},

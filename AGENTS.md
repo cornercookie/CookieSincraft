@@ -58,6 +58,7 @@ CookieSincraft（曲奇芯刻）是 Tauri 2 + Rust 的 Windows 桌面圖片放�
 
 ## 驗證
 
+- 編譯前先執行 `node scripts/fetch-realesrgan.mjs`（任務 #7：Real-ESRGAN sidecar 與模型，tauri-build 編譯時需要）。
 - 後端：在根目錄執行 `cargo test -p cookie-sincraft`。2026-11-22 基準：單元測試 6 項、整合測試 10 項全數通過（有既存 warnings）。
 - 前端：在 `src/` 執行 `npm run build`（輸出到 `src-tauri/gen/dist`）。前端沒有自動化測試。
 - 打包：先 `npm run build`，再於根目錄執行 `./src/node_modules/.bin/tauri build`；`tauri.conf.json` 沒有設定 `beforeBuildCommand`，不會自動建置前端。
