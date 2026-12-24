@@ -1,14 +1,20 @@
 # CookieSincraft 曲奇芯刻
 
-Tauri 2 + Rust 桌面圖片放大 / 格式轉換工具。支援 GPU（wgpu：Anime4K、FSR EASU/RCAS、NIS shader）與 CPU（Lanczos3）放大，輸出 PNG / JPEG / WebP 等格式。
+Tauri 2 + Rust 桌面圖片放大與格式轉換工具。
+
+## 主要功能
+
+- **AI 超解析放大（Real-ESRGAN）**：內建 `realesrgan-ncnn-vulkan`（Vulkan GPU）與動漫（`realesr-animevideov3`）、照片（`realesrgan-x4plus`）兩組模型；無 Vulkan 裝置或執行失敗時自動退回 GPU／CPU 備援。
+- **GPU 與 CPU 傳統放大**：支援 wgpu（Anime4K CNN、FSR 1.0 EASU/RCAS、NIS、Bilinear）與 CPU（Lanczos3、CatmullRom、Bilinear、Nearest），輸出尺寸一律保持原圖長寬比，並支援 1:1 細節滑桿比較。
+- **格式轉換與批次處理**：獨立的「放大」與「轉檔」分頁，支援資料夾掃描（可選子資料夾、篩選格式、同名檔案策略）批次放大／轉檔，輸出支援 PNG、JPEG、WebP（有損／無損）、GIF、TIFF、BMP、ICO、PNM。
 
 ## 下載
 
-到 [Releases](../../releases/latest) 下載 Windows 版：
+到 [Releases](../../releases/latest) 下載 Windows x64 版（需求：Windows 10/11、WebView2）：
 
-- `CookieSincraft_x.y.z_x64-setup.exe` — NSIS 安裝檔
-- `CookieSincraft_x.y.z_x64_en-US.msi` — MSI 安裝檔
-- `cookie-sincraft.exe` — 免安裝執行檔（需系統已有 WebView2）
+- `CookieSincraft_x.y.z_x64-setup.exe` — NSIS 安裝檔（推薦，含 Real-ESRGAN AI 放大元件與模型）
+- `CookieSincraft_x.y.z_x64_en-US.msi` — MSI 安裝檔（含 Real-ESRGAN AI 放大元件與模型）
+- `cookie-sincraft.exe` — 免安裝單檔執行檔（不含 Real-ESRGAN 元件與模型，AI 放大將自動退回 GPU／CPU 備援）
 
 ## 從原始碼建置
 
