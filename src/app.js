@@ -9,7 +9,8 @@ import { createUpscaleOptions, createFormatPicker, qualityRule, computeSize, OUT
 import { settings, loadSettings, saveSettings, addRecent, onSettings, prefs, outputExt, outputPathFor, renderTemplate, isTempPath, DEFAULT_TEMPLATE } from "./lib/store.js"
 import { createBatchPage } from "./lib/batch.js"
 
-const VERSION = "0.4.1"
+// Single source: src/package.json (kept in step with Cargo.toml by scripts/sync-version.js).
+import { version as VERSION } from "./package.json"
 const MAX_DROP = 50 * 1024 * 1024
 const IMAGE_FILTER = /^image\//
 
@@ -543,12 +544,14 @@ function clampQ(fmt, q) {
   syncUpQuality()
   syncCvQuality()
   go(prefs.get("page", "upscale"))
-  // Shade behind the pinned start button only while settings scroll under it.
+  // Show the fade and "more below" hint only while settings continue below.
   for (const box of document.querySelectorAll(".controls")) {
-    const sync = () => box.classList.toggle("has-more", box.scrollTop + box.clientHeight < box.scrollHeight - 2)
-    box.addEventListener("scroll", sync, { passive: true })
-    new ResizeObserver(sync).observe(box)
-    new MutationObserver(sync).observe(box, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] })
+    const area = box.querySelector(".controls-scroll")
+    if (!area) continue
+    const sync = () => box.classList.toggle("has-more", area.scrollTop + area.clientHeight < area.scrollHeight - 2)
+    area.addEventListener("scroll", sync, { passive: true })
+    new ResizeObserver(sync).observe(area)
+    new MutationObserver(sync).observe(area, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] })
     sync()
   }
   // Keep the window from navigating when a file is dropped outside a zone.

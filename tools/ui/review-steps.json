@@ -6,7 +6,7 @@
  },
  {
   "js": "document.getElementById('upDrop').click()",
-  "wait": 900,
+  "wait": 2200,
   "shot": "02-upscale-loaded.png"
  },
  {
@@ -15,7 +15,7 @@
   "shot": "03-upscale-done.png"
  },
  {
-  "js": "document.getElementById('upControls').scrollTop=9999",
+  "js": "document.querySelector('#upControls .controls-scroll').scrollTop=9999",
   "wait": 500,
   "shot": "04-upscale-result-panel.png"
  },
@@ -26,7 +26,7 @@
  },
  {
   "js": "window.__mockFail=false; window.__mockGif=true; document.getElementById('upChange').click()",
-  "wait": 900,
+  "wait": 2200,
   "shot": "06-upscale-gif.png"
  },
  {
@@ -51,7 +51,7 @@
   "shot": "07-batch-upscale-setup.png"
  },
  {
-  "js": "document.querySelector('#bu .controls').scrollTop=9999",
+  "js": "document.querySelector('#bu .controls-scroll').scrollTop=9999",
   "wait": 400,
   "shot": "08-batch-upscale-controls-bottom.png"
  },
@@ -89,7 +89,7 @@
  },
  {
   "js": "window.__mockGif=true; document.getElementById('cvDrop').click()",
-  "wait": 800
+  "wait": 2200
  },
  {
   "js": "window.__mockGif=false; document.querySelectorAll('#cvFormats .fmt')[2].click(); document.getElementById('cvStart').click()",

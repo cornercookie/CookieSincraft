@@ -192,11 +192,13 @@ export function createBatchPage(root, kind) {
     h("span", { class: "label", html: (isUpscale ? icons.play : icons.convert) + `<span>${isUpscale ? "開始批次放大" : "開始批次轉檔"}</span>` }),
   ])
   const right = h("aside", { class: "card controls" }, [
-    h("div", { class: "section-title" }, [h("span", { class: "step-no", text: "3" }), isUpscale ? "放大設定" : "目標格式"]),
-    optHost,
-    h("div", { class: "field" }, [h("label", { text: "存到哪裡" }), outCards, keepTreeRow]),
-    h("div", { class: "field" }, [h("label", { text: "檔名重複時" }), conflict]),
-    h("div", { class: "controls-foot" }, [h("div", { class: "summary" }, [summaryN, " ", summaryS]), btnStart]),
+    h("div", { class: "controls-scroll" }, [
+      h("div", { class: "section-title" }, [h("span", { class: "step-no", text: "3" }), isUpscale ? "放大設定" : "目標格式"]),
+      optHost,
+      h("div", { class: "field" }, [h("label", { text: "存到哪裡" }), outCards, keepTreeRow]),
+      h("div", { class: "field" }, [h("label", { text: "檔名重複時" }), conflict]),
+    ]),
+    h("div", { class: "controls-foot" }, [h("div", { class: "more-hint", text: "往下捲動還有更多設定" }), h("div", { class: "summary" }, [summaryN, " ", summaryS]), btnStart]),
   ])
   root.append(left, right)
 
@@ -233,7 +235,7 @@ export function createBatchPage(root, kind) {
     const ex = first ? computeSize(first.width, first.height, spec) : null
     return {
       from: first ? `例：${fmtDims(first.width, first.height)}` : `${sel.length} 張`,
-      to: bad ? `${bad} 張會超過 8192 上限` : ex ? fmtDims(ex.w, ex.h) : "—",
+      to: bad ? `${bad} 張超過上限` : ex ? fmtDims(ex.w, ex.h) : "—",
       bad: bad > 0,
     }
   }

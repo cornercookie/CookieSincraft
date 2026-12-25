@@ -113,26 +113,29 @@
           </div>
 
           <aside class="card controls" id="upControls">
-            <div id="upOptions"></div>
-            <div class="field">
-              <label>輸出格式</label>
-              <select class="select" id="upFormat">
-                <option value="same">與原檔相同</option>
-                <option value="png">PNG（無損）</option>
-                <option value="jpg">JPG</option>
-                <option value="webp">WebP</option>
-              </select>
-              <div class="slider-row" id="upQualityRow">
-                <input type="range" id="upQuality" min="50" max="100" value="92">
-                <span class="slider-val" id="upQualityVal">92</span>
+            <div class="controls-scroll">
+              <div id="upOptions"></div>
+              <div class="field">
+                <label>輸出格式</label>
+                <select class="select" id="upFormat">
+                  <option value="same">與原檔相同</option>
+                  <option value="png">PNG（無損）</option>
+                  <option value="jpg">JPG</option>
+                  <option value="webp">WebP</option>
+                </select>
+                <div class="slider-row" id="upQualityRow">
+                  <input type="range" id="upQuality" min="50" max="100" value="92">
+                  <span class="slider-val" id="upQualityVal">92</span>
+                </div>
+                <small class="muted" id="upQualityHint">JPG／WebP 品質；WebP 設 100 為無損</small>
               </div>
-              <small class="muted" id="upQualityHint">JPG／WebP 品質；WebP 設 100 為無損</small>
+              <div class="result hidden" id="upResult"></div>
             </div>
-<div class="controls-foot">
-            <button class="btn-hero" id="upStart" disabled><span class="fill" id="upFill"></span><span class="label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.8L20 10l-5 3.6L16.2 20 12 16.6 7.8 20 9 13.6 4 10l6.1-1.2z"/></svg><span id="upStartText">開始放大</span></span></button>
-            <button class="btn btn-ghost hidden" id="upCancel">取消</button>
+            <div class="controls-foot">
+              <div class="more-hint">往下捲動還有更多設定</div>
+              <button class="btn-hero" id="upStart" disabled><span class="fill" id="upFill"></span><span class="label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.8L20 10l-5 3.6L16.2 20 12 16.6 7.8 20 9 13.6 4 10l6.1-1.2z"/></svg><span id="upStartText">開始放大</span></span></button>
+              <button class="btn btn-ghost hidden" id="upCancel">取消</button>
             </div>
-            <div class="result hidden" id="upResult"></div>
           </aside>
         </div>
       </section>
@@ -252,7 +255,7 @@
               <li><span>一般演算法是補出中間的像素，讓圖更大、邊緣更乾淨，不會生出原圖沒有的細節；AI 選項會用模型推測並補上細節。</span></li>
               <li><span>AI 放大使用 Real-ESRGAN（BSD-3-Clause）、Real-ESRGAN-ncnn-vulkan（MIT）與 ncnn（BSD-3-Clause），授權說明見安裝資料夾的 THIRD_PARTY_NOTICES.txt。</span></li>
               <li><span>單邊最大輸出 8192 像素，可讀取最大 16384 像素的圖片。</span></li>
-              <li><span id="stVersion">CookieSincraft v0.4.0</span></li>
+              <li><span id="stVersion">CookieSincraft v0.4.1</span></li>
             </ul>
           </div>
         </div>
