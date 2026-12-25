@@ -9,7 +9,7 @@ import { createUpscaleOptions, createFormatPicker, qualityRule, computeSize, OUT
 import { settings, loadSettings, saveSettings, addRecent, onSettings, prefs, outputExt, outputPathFor, renderTemplate, isTempPath, DEFAULT_TEMPLATE } from "./lib/store.js"
 import { createBatchPage } from "./lib/batch.js"
 
-const VERSION = "0.4.0"
+const VERSION = "0.4.1"
 const MAX_DROP = 50 * 1024 * 1024
 const IMAGE_FILTER = /^image\//
 
@@ -455,6 +455,7 @@ function showCvResult(res, fmt) {
     cv.file?.animated ? h("div", { class: "pill warn", text: "這是動圖：只轉了第一格" }) : null,
     h("div", { class: "path", text: res.output_path })
   )
+  box.scrollIntoView({ behavior: "smooth", block: "nearest" })
   requestAnimationFrame(() => {
     barIn.style.width = (inB / max) * 100 + "%"
     barOut.style.width = (outB / max) * 100 + "%"
@@ -542,6 +543,14 @@ function clampQ(fmt, q) {
   syncUpQuality()
   syncCvQuality()
   go(prefs.get("page", "upscale"))
+  // Shade behind the pinned start button only while settings scroll under it.
+  for (const box of document.querySelectorAll(".controls")) {
+    const sync = () => box.classList.toggle("has-more", box.scrollTop + box.clientHeight < box.scrollHeight - 2)
+    box.addEventListener("scroll", sync, { passive: true })
+    new ResizeObserver(sync).observe(box)
+    new MutationObserver(sync).observe(box, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] })
+    sync()
+  }
   // Keep the window from navigating when a file is dropped outside a zone.
   window.addEventListener("dragover", (e) => e.preventDefault())
   window.addEventListener("drop", (e) => e.preventDefault())

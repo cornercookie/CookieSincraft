@@ -196,8 +196,7 @@ export function createBatchPage(root, kind) {
     optHost,
     h("div", { class: "field" }, [h("label", { text: "存到哪裡" }), outCards, keepTreeRow]),
     h("div", { class: "field" }, [h("label", { text: "檔名重複時" }), conflict]),
-    h("div", { class: "summary" }, [summaryN, " ", summaryS]),
-    btnStart,
+    h("div", { class: "controls-foot" }, [h("div", { class: "summary" }, [summaryN, " ", summaryS]), btnStart]),
   ])
   root.append(left, right)
 

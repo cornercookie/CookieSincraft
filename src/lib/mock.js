@@ -54,6 +54,7 @@ const files = [
   ["logo.png", "png", 800, 800, 92_000],
   ["sub/old_scan.bmp", "bmp", 1700, 2200, 11_200_000],
   ["sub/icon.webp", "webp", 256, 256, 12_000],
+  ["sub/deep/party.gif", "gif", 480, 270, 860_000],
 ]
 let settings = { backend: "cpu", algorithm: "Lanczos3", quality: 92, output_folder: null, keep_aspect_ratio: true, filename_template: "{name}_upscaled_{size}.{ext}", recent_files: ["C:/Users/you/Pictures/photo_0012.jpg", "C:/Users/you/Pictures/cover.webp"] }
 
@@ -62,8 +63,8 @@ export async function invoke(cmd, args) {
     case "read_settings": return { ...settings }
     case "write_settings": settings = { ...args.settings }; return null
     case "add_recent_file": settings.recent_files = [args.path, ...settings.recent_files.filter((p) => p !== args.path)].slice(0, 5); return { ...settings }
-    case "select_image": return "C:/Users/you/Pictures/sunset.png"
-    case "load_image": return { width: 960, height: 640, format: "PNG", preview: art(960, 640), file_size: 845_000 }
+    case "select_image": return window.__mockGif ? "C:/Users/you/Pictures/party.gif" : "C:/Users/you/Pictures/sunset.png"
+    case "load_image": return { width: 960, height: 640, format: /\.gif$/.test(args.path) ? "GIF" : "PNG", preview: art(960, 640), file_size: 845_000, animated: /\.gif$/.test(args.path) }
     case "select_input_folder": return "C:/Users/you/Pictures/素材"
     case "select_output_folder": return "D:/輸出"
     case "select_save_path": return "C:/Users/you/Pictures/" + args.defaultName
@@ -80,6 +81,10 @@ export async function invoke(cmd, args) {
       }
     case "upscale": {
       const ch = args.onEvent
+      if (window.__mockFail) {
+        await sleep(200)
+        throw "failed to publish staged output to \"D:/輸出/sunset_upscaled_2x.png\": Access is denied. (os error 5)"
+      }
       ch.onmessage({ event: "Started", job_id: "job-1" })
       for (let p = 10; p <= 90; p += 20) {
         await sleep(160)
@@ -106,7 +111,11 @@ export async function invoke(cmd, args) {
         await sleep(220)
         i++
         if (i === 3) ch.onmessage({ event: "ItemSkipped", batch_id: "job-9", done: i, total: items.length, current: p, reason: "輸出檔已存在" })
-        else ch.onmessage({ event: "ItemCompleted", batch_id: "job-9", done: i, total: items.length, current: p, output_path: p.replace(/\.\w+$/, cmd === "batch_convert" ? "." + args.dto.format : "_upscaled_2x.png"), info: { input_bytes: 180_000, output_bytes: cmd === "batch_convert" ? 120_000 : 2_000_000, width: 2560, height: 1440 } })
+        else if (i === 4) ch.onmessage({ event: "ItemFailed", batch_id: "job-9", done: i, total: items.length, current: p, error: "failed to decode image at \"" + p + "\": Format error decoding Png: CRC error" })
+        else {
+          const fallback = cmd === "batch_upscale" && args.dto.backend === "ai" && i === 2 ? "AI 放大無法使用（找不到可用的 Vulkan 顯示卡，無法執行 AI 放大），已改用 CPU Lanczos3" : undefined
+          ch.onmessage({ event: "ItemCompleted", batch_id: "job-9", done: i, total: items.length, current: p, output_path: p.replace(/\.\w+$/, cmd === "batch_convert" ? "." + args.dto.format : "_upscaled_2x.png"), info: { input_bytes: 180_000, output_bytes: cmd === "batch_convert" ? 120_000 : 2_000_000, width: 2560, height: 1440, fallback, animated: /\.gif$/.test(p) } })
+        }
       }
       ch.onmessage({ event: "Completed", batch_id: "job-9", total: items.length, successes: items.length - 1, failures: 0 })
       return { batch_id: "job-9", total: items.length }

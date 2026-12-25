@@ -2,7 +2,7 @@
 
 | 文件資訊 | 內容 |
 | --- | --- |
-| 版本／建立／更新 | v1.7／2026-11-27／2026-12-24 |
+| 版本／建立／更新 | v1.8／2026-11-27／2026-12-25 |
 | 變更摘要 | v1.7（任務 #7）：新增 Real-ESRGAN AI 放大：官方 `realesrgan-ncnn-vulkan`（20220424 版）以 Tauri `externalBin` sidecar 隨安裝檔附上，模型 `realesr-animevideov3`（x2/x3/x4）與 `realesrgan-x4plus` 放 `resources`；`scripts/fetch-realesrgan.mjs` 下載並檢查 SHA-256 到 `src-tauri/binaries/`（不進版控，編譯前必跑）；Windows 另附 `vcomp140.dll`（`tauri.windows.conf.json`）；版本 0.4.0。 v1.6（任務 #5）：新增 `webp` 0.3（libwebp 有損編碼，C 原始碼由 cc 編譯）；非 Windows 平台 GPU 改用 Vulkan（Windows 仍為 DX12），供 Docker 以 Mesa lavapipe 執行 WGSL；本機 Docker 驗證 `tools/ci/docker-verify.sh` 取代 GitHub Actions 自動觸發；前端拆為 `src/lib/` 模組；版本 0.3.0。舊摘要：v1.5 依 opencode-gpu-port.md 增加 GPU 演算法：FSR 1.0（EASU＋RCAS，`fsr_easu.wgsl`／`fsr_rcas.wgsl`，上游 commit a21ffb8）、NIS（`nis_scaler.wgsl`，上傳 64×8 係數並由 NVScaler 索引，上游 commit 35e13ba）、Anime4K CNN x2 M（`anime4k_cnn_passes/` 9 個 pass，上游 commit 7684e95），並與 Bilinear 共用 wgpu 裝置、錯誤旗標與錯誤區域（`gpu.rs`）；新增 `scripts/glsl_to_wgsl_anime4k.py` 轉換腳本與其產物。`error_flag` 與 `on_uncaptured_error` 為同一 Arc；GPU 失敗回 `Err`，由 `commands.rs` 改跑 CPU Lanczos3。測試 1–3 已通過，視為「已移植」。 |
 | 權威來源 | `Cargo.toml`、`src-tauri/Cargo.toml`、`Cargo.lock`、`src-tauri/tauri.conf.json`、`src/package.json`、`src/vite.config.js`、`src-tauri/src/main.rs`、`src-tauri/src/gpu.rs`、`src-tauri/src/cpu.rs`、`src-tauri/shaders/bilinear.wgsl`、`src-tauri/shaders/fsr_easu.wgsl`、`src-tauri/shaders/fsr_rcas.wgsl`、`src-tauri/shaders/nis_scaler.wgsl`、`src-tauri/shaders/anime4k_cnn_passes/*.wgsl`、`scripts/glsl_to_wgsl_anime4k.py`、`src-tauri/src/ai.rs`、`src-tauri/src/ai_ncnn.rs`、`src-tauri/tauri.windows.conf.json`、`scripts/fetch-realesrgan.mjs` |
 
@@ -71,7 +71,7 @@ flowchart LR
 
 ## 執行期設定
 
-- 單一視窗，標題「CookieSincraft 曲奇芯刻」，1200×800，可調整大小；啟用系統匣圖示（`icons/icon.png`）。
+- 單一視窗，標題「CookieSincraft 曲奇芯刻」，預設 1360×880、最小 960×600，可調整大小；啟動時若比螢幕工作區大，`main.rs` 的 `fit_to_screen` 會縮到工作區的 96% 並置中（例：1080p 筆電 150% 縮放只有 1280×720）。啟用系統匣圖示（`icons/icon.png`）。
 - 發行版以 `windows_subsystem = "windows"` 隱藏主控台（`main.rs:1`）。除錯版啟動時自動開啟開發者工具（`main.rs:23`）。
 - 安全相關設定（CSP、capability、開發者工具功能旗標）見[使用者權限](user-permissions.md)。
 
@@ -104,7 +104,7 @@ flowchart TB
 
 ## 非功能性特性
 
-- **記憶體：** 整張圖解碼進記憶體並轉為 RGBA8，放大過程同時存在來源、對齊副本與輸出緩衝區。目標尺寸上限 4096×4096（對應約 64 MB RGBA8 緩衝區），超出尺寸會被 `validate_dimensions` 拒絕；8K 輸出（7680×4320）單一 RGBA8 緩衝區約 133 MB，超過 4096 上限。未勾選保持長寬比時，前端會在送出前拒絕 8K（`src/app.js:638-646`），不會讓後端尺寸檢查失敗。
+- **記憶體：** 整張圖解碼進記憶體並轉為 RGBA8，放大過程同時存在來源、對齊副本與輸出緩衝區。輸出上限單邊 8192、緩衝 256 MiB（`validate_dimensions`），讀取上限單邊 16384、解碼 512 MiB。2026-12 實測（正式版編譯）：6000 px 照片放大 1.3 倍，CPU 路徑峰值約 0.76 GB、GPU 路徑約 1.54 GB。
 - **效能：** CPU 放大使用純量路徑，沒有 SIMD 加速；GPU 每次重建裝置有固定啟動成本。沒有量測基準。
 - **併發：** 沒有工作佇列；一次處理一個放大工作，期間主執行緒阻塞。
 - **可用性：** 純本機運作，不需網路。GPU 不可用時的設計是改用 CPU，實際限制見[業務邏輯](business-logic.md)的「GPU→CPU 備援」。

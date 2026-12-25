@@ -497,3 +497,49 @@ details.more .chips { margin-top: 10px; }
 .recent-item svg { width: 16px; height: 16px; flex: none; opacity: 0.6; }
 .btn > span:first-child svg { width: 17px; height: 17px; display: block; }
 .svg-defs { position: absolute; width: 0; height: 0; overflow: hidden; }
+
+/* ---------- 2026-12 review: small windows, notes, errors ---------- */
+.section-title.nowrap, .section-title.nowrap span { white-space: nowrap; }
+.compare-head .pill { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.err-text { color: #fecaca; font-size: 13px; margin: 8px 0 4px; line-height: 1.5; }
+.result.err .path { font-size: 11px; opacity: 0.75; }
+.log-item .note { grid-column: 2 / -1; color: #fde68a; font-size: 11px; }
+.keep-tree { margin-top: 10px; }
+.anim-note { margin: 4px 0 10px; }
+/* Keep the start button in view: the controls column scrolls inside itself and
+   the button stays pinned to its bottom (1280×720 screens hid it). */
+.controls { max-height: calc(100vh - 150px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.controls-foot {
+  position: sticky; bottom: -20px; z-index: 3; flex: none; display: flex; flex-direction: column; gap: 10px;
+  margin: 0 -20px -20px; padding: 16px 20px 20px;
+  transition: background 0.25s var(--ease);
+}
+/* Only shade behind the button while settings scroll underneath it. */
+.controls.has-more .controls-foot { background: linear-gradient(180deg, rgba(17, 18, 34, 0) 0, rgba(17, 18, 34, 0.94) 16px); }
+.controls-foot + .result { margin-top: 20px; }
+@media (min-width: 961px) and (max-width: 1180px) {
+  .shell { grid-template-columns: 208px 1fr; }
+  .page { padding: 24px 24px 32px; }
+  .work-grid, .batch-grid { grid-template-columns: minmax(0, 1fr) 300px; gap: 18px; }
+  /* File list: drop the format column (the format chips already filter it). */
+  .file-head, .file-row { grid-template-columns: 28px minmax(0, 1fr) 96px 72px; gap: 8px; padding: 0 10px; }
+  .file-head > :nth-child(3), .file-row .fmt-tag { display: none; }
+  .list-tools .input { min-width: 120px; }
+}
+@media (max-height: 760px) {
+  .page-head { margin-bottom: 14px; }
+  .page-head h1 { font-size: 26px; }
+  .page-head p { font-size: 13px; }
+  .stage { min-height: 0; }
+  .canvas { min-height: 300px; }
+  .canvas img.preview { max-height: 420px; }
+}
+@media (max-width: 960px) {
+  /* One column: the page scrolls, and the start button sticks to its bottom. */
+  .controls { max-height: none; overflow: visible; }
+  .controls-foot { bottom: 0; }
+}
+.brand-logo { flex: none; }
+.viewer-bar { flex-wrap: wrap; row-gap: 8px; }
+.viewer-bar .file-badge { flex: 1 1 140px; }
+.file-badge .ext { flex: none; }

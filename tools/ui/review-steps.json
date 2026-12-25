@@ -1,0 +1,104 @@
+[
+ {
+  "js": "document.querySelector('[data-page=upscale]').click()",
+  "wait": 1200,
+  "shot": "01-upscale-empty.png"
+ },
+ {
+  "js": "document.getElementById('upDrop').click()",
+  "wait": 900,
+  "shot": "02-upscale-loaded.png"
+ },
+ {
+  "js": "document.getElementById('upStart').click()",
+  "wait": 2400,
+  "shot": "03-upscale-done.png"
+ },
+ {
+  "js": "document.getElementById('upControls').scrollTop=9999",
+  "wait": 500,
+  "shot": "04-upscale-result-panel.png"
+ },
+ {
+  "js": "window.__mockFail=true; document.getElementById('upStart').click()",
+  "wait": 1000,
+  "shot": "05-upscale-error.png"
+ },
+ {
+  "js": "window.__mockFail=false; window.__mockGif=true; document.getElementById('upChange').click()",
+  "wait": 900,
+  "shot": "06-upscale-gif.png"
+ },
+ {
+  "js": "window.__mockGif=false; document.querySelector('[data-page=batch-upscale]').click()",
+  "wait": 600
+ },
+ {
+  "js": "document.querySelector('#bu .folder-pick .btn').click()",
+  "wait": 900
+ },
+ {
+  "js": "var r=document.querySelector('#bu .list-tools .switch input'); if(!r.checked) r.click()",
+  "wait": 900
+ },
+ {
+  "js": "document.querySelectorAll('#bu .chip').forEach(c=>{ if(!c.classList.contains('on')) c.click() })",
+  "wait": 500
+ },
+ {
+  "js": "document.querySelectorAll('#bu .radio-card')[1].click(); document.querySelectorAll('#bu .algo')[0].click()",
+  "wait": 700,
+  "shot": "07-batch-upscale-setup.png"
+ },
+ {
+  "js": "document.querySelector('#bu .controls').scrollTop=9999",
+  "wait": 400,
+  "shot": "08-batch-upscale-controls-bottom.png"
+ },
+ {
+  "js": "document.querySelector('#bu .btn-hero').click()",
+  "wait": 3600,
+  "shot": "09-batch-upscale-done.png"
+ },
+ {
+  "js": "document.getElementById('page-batch-upscale').scrollTop=99999",
+  "wait": 600,
+  "shot": "10-batch-upscale-log.png"
+ },
+ {
+  "js": "document.querySelector('[data-page=batch-convert]').click()",
+  "wait": 600
+ },
+ {
+  "js": "document.querySelector('#bc .folder-pick .btn').click()",
+  "wait": 1000,
+  "shot": "11-batch-convert-list.png"
+ },
+ {
+  "js": "document.querySelector('#bc .btn-hero').click()",
+  "wait": 2200
+ },
+ {
+  "js": "document.getElementById('page-batch-convert').scrollTop=99999",
+  "wait": 600,
+  "shot": "12-batch-convert-done.png"
+ },
+ {
+  "js": "document.querySelector('[data-page=convert]').click()",
+  "wait": 600
+ },
+ {
+  "js": "window.__mockGif=true; document.getElementById('cvDrop').click()",
+  "wait": 800
+ },
+ {
+  "js": "window.__mockGif=false; document.querySelectorAll('#cvFormats .fmt')[2].click(); document.getElementById('cvStart').click()",
+  "wait": 1500,
+  "shot": "13-convert-done.png"
+ },
+ {
+  "js": "document.querySelector('[data-page=settings]').click()",
+  "wait": 700,
+  "shot": "14-settings.png"
+ }
+]

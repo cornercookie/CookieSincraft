@@ -259,7 +259,8 @@ mod probes {
         // 13. AI speed on a mid image (lavapipe = software Vulkan, so only relative)
         {
             let src = fix.join("photo.jpg");
-            for algo in ["realesrgan-anime", "realesrgan-photo"] {
+            let algos: &[&str] = if std::env::var_os("CS_REVIEW_SKIP_AI_PHOTO").is_some() { &["realesrgan-anime"] } else { &["realesrgan-anime", "realesrgan-photo"] };
+            for &algo in algos {
                 let t = Instant::now();
                 let r = up(&app, &src, &out.join(format!("photo_{algo}.png")), "ai", algo, SizeSpec::Scale { factor: 2.0 });
                 p(format!("AI {algo} x2 on photo.jpg: {:?} in {:.1} s", r.map(|r| (r.width, r.height, r.used_fallback)), t.elapsed().as_secs_f64()));
