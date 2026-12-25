@@ -195,7 +195,7 @@ mod probes {
             std::fs::create_dir_all(&o).unwrap();
             state.allow_write_folder(&o.to_string_lossy());
             let (chan, ev) = channel::<BatchProgress>();
-            let dto = BatchConvertDto { items: files.iter().map(|f| f.path.clone()).collect(), format: "jpg".into(), quality: Some(85), output_folder: Some(o.to_string_lossy().into()), conflict: ConflictPolicy::Rename };
+            let dto = BatchConvertDto { items: files.iter().map(|f| f.path.clone()).collect(), format: "jpg".into(), quality: Some(85), output_folder: Some(o.to_string_lossy().into()), conflict: ConflictPolicy::Rename, source_root: None };
             tauri::async_runtime::block_on(batch_convert(dto, chan, state.clone())).unwrap();
             let mut names: Vec<_> = std::fs::read_dir(&o).unwrap().flatten().map(|e| e.file_name().to_string_lossy().to_string()).collect();
             names.sort();
@@ -212,7 +212,7 @@ mod probes {
             state.allow_write_folder(&o.to_string_lossy());
             let (chan, ev) = channel::<BatchProgress>();
             let t = Instant::now();
-            let dto = BatchConvertDto { items: files.iter().map(|f| f.path.clone()).collect(), format: "webp".into(), quality: Some(85), output_folder: Some(o.to_string_lossy().into()), conflict: ConflictPolicy::Overwrite };
+            let dto = BatchConvertDto { items: files.iter().map(|f| f.path.clone()).collect(), format: "webp".into(), quality: Some(85), output_folder: Some(o.to_string_lossy().into()), conflict: ConflictPolicy::Overwrite, source_root: None };
             tauri::async_runtime::block_on(batch_convert(dto, chan, state.clone())).unwrap();
             let secs = t.elapsed().as_secs_f64();
             p(format!("batch convert 200 x {:?} jpg -> webp q85: {secs:.1} s ({:.2} s/item), last event {:?}", files.first().map(|f| (f.width, f.height)), secs / 200.0, ev.lock().unwrap().last().map(|e| serde_json::to_string(e).unwrap())));
@@ -221,7 +221,7 @@ mod probes {
             state.allow_write_folder(&o.to_string_lossy());
             let (chan, _) = channel::<BatchProgress>();
             let t = Instant::now();
-            let dto = BatchConvertDto { items: files.iter().take(50).map(|f| f.path.clone()).collect(), format: "png".into(), quality: None, output_folder: Some(o.to_string_lossy().into()), conflict: ConflictPolicy::Overwrite };
+            let dto = BatchConvertDto { items: files.iter().take(50).map(|f| f.path.clone()).collect(), format: "png".into(), quality: None, output_folder: Some(o.to_string_lossy().into()), conflict: ConflictPolicy::Overwrite, source_root: None };
             tauri::async_runtime::block_on(batch_convert(dto, chan, state.clone())).unwrap();
             p(format!("batch convert 50 jpg -> png: {:.1} s", t.elapsed().as_secs_f64()));
         }

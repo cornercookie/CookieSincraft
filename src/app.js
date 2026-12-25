@@ -4,7 +4,7 @@
  * conversion are separate pages; both batch pages work on a whole folder.
  * All file access goes through Rust commands (native pickers grant access). */
 import { invoke, makeChannel } from "./lib/ipc.js"
-import { $, h, toast, fmtBytes, fmtDims, baseName, extOf, setImageFromDataUrl, stemOf, icons } from "./lib/ui.js"
+import { $, h, toast, fmtBytes, fmtDims, baseName, extOf, setImageFromDataUrl, stemOf, icons, errorText, errorDetail } from "./lib/ui.js"
 import { createUpscaleOptions, createFormatPicker, qualityRule, computeSize, OUTPUT_FORMATS } from "./lib/options.js"
 import { settings, loadSettings, saveSettings, addRecent, onSettings, prefs, outputExt, outputPathFor, renderTemplate, isTempPath, DEFAULT_TEMPLATE } from "./lib/store.js"
 import { createBatchPage } from "./lib/batch.js"
@@ -29,7 +29,7 @@ $("nav").addEventListener("click", (e) => {
 // Shared loader for a picked path or a dropped File.
 async function loadFromPath(path) {
   const meta = await invoke("load_image", { path })
-  return { path, name: baseName(path), width: meta.width, height: meta.height, format: meta.format, preview: meta.preview, size: meta.file_size, isTemp: false }
+  return { path, name: baseName(path), width: meta.width, height: meta.height, format: meta.format, preview: meta.preview, size: meta.file_size, animated: !!meta.animated, isTemp: false }
 }
 async function loadFromFile(file) {
   if (file.size > MAX_DROP) throw new Error(`檔案太大（${fmtBytes(file.size)}），拖放上限 50 MB；請改用點選開啟`)
@@ -41,7 +41,7 @@ async function loadFromFile(file) {
   })
   const res = await invoke("load_image_from_base64", { base64, suggestedName: file.name })
   const m = res.image_meta
-  return { path: res.temp_path, name: file.name, width: m.width, height: m.height, format: m.format, preview: m.preview, size: m.file_size || file.size, isTemp: true }
+  return { path: res.temp_path, name: file.name, width: m.width, height: m.height, format: m.format, preview: m.preview, size: m.file_size || file.size, animated: !!m.animated, isTemp: true }
 }
 function wireDrop(zone, onFile, onClick) {
   zone.addEventListener("click", onClick)
@@ -104,7 +104,7 @@ async function pickUpscaleImage() {
     const path = await invoke("select_image")
     if (path) setUpFile(await loadFromPath(path))
   } catch (e) {
-    toast("開啟失敗：" + e, "err")
+    toast("開啟失敗：" + errorText(e), "err")
   }
 }
 async function dropUpscaleImage(file) {
@@ -112,7 +112,7 @@ async function dropUpscaleImage(file) {
   try {
     setUpFile(await loadFromFile(file))
   } catch (e) {
-    toast("開啟失敗：" + (e.message || e), "err")
+    toast("開啟失敗：" + errorText(e), "err")
   }
 }
 wireDrop($("upDrop"), dropUpscaleImage, pickUpscaleImage)
@@ -127,6 +127,7 @@ function setUpFile(file) {
   $("upExt").textContent = (extOf(file.name) || file.format || "img").slice(0, 4)
   $("upDims").textContent = fmtDims(file.width, file.height)
   $("upSize").textContent = fmtBytes(file.size)
+  $("upAnim").classList.toggle("hidden", !file.animated)
   setImageFromDataUrl($("upPreview"), file.preview)
   $("upCompare").classList.add("hidden")
   $("upFocus").classList.add("hidden")
@@ -247,6 +248,7 @@ function showUpResult(r, o, seconds) {
       h("div", { class: "stat" }, [h("b", { text: `${seconds.toFixed(1)} 秒` }), h("span", { text: r.used_fallback ? fallbackLabel(r, o) : algoName })]),
     ]),
     r.used_fallback ? h("div", { class: "pill warn", text: fallbackNote(r, o), title: r.fallback_reason || "" }) : null,
+    up.file?.animated ? h("div", { class: "pill warn", text: "這是動圖：只放大了第一格" }) : null,
     h("div", { class: "path", text: r.output_path }),
     h("div", { class: "row" }, [
       h("button", { class: "btn btn-sm", text: "另存新檔…", onclick: exportUpscaled }),
@@ -254,14 +256,15 @@ function showUpResult(r, o, seconds) {
     ]),
     ].filter(Boolean)
   )
-  if (r.used_fallback) toast(fallbackNote(r, o) + "：" + (r.fallback_reason || ""), "warn", 7000)
-  else toast("放大完成 · " + fmtDims(r.width, r.height), "ok")
+  if (r.used_fallback) toast(fallbackNote(r, o), "warn", 7000)
+  box.scrollIntoView({ behavior: "smooth", block: "nearest" })
 }
 function showUpError(msg) {
   const box = $("upResult")
   box.className = "result err"
-  box.replaceChildren(h("h3", { text: "放大失敗" }), h("div", { class: "path", text: msg }))
-  toast("放大失敗：" + msg, "err", 7000)
+  const detail = errorDetail(msg)
+  box.replaceChildren(h("h3", { text: "放大失敗" }), h("p", { class: "err-text", text: errorText(msg) }), detail ? h("div", { class: "path", text: "詳細：" + detail }) : null)
+  box.scrollIntoView({ behavior: "smooth", block: "nearest" })
 }
 
 async function exportUpscaled() {
@@ -275,7 +278,7 @@ async function exportUpscaled() {
     toast("已另存到 " + savePath, "ok")
     addRecent(savePath)
   } catch (e) {
-    toast("另存失敗：" + e, "err")
+    toast("另存失敗：" + errorText(e), "err")
   }
 }
 
@@ -377,14 +380,14 @@ async function pickConvertImage() {
     const path = await invoke("select_image")
     if (path) setCvFile(await loadFromPath(path))
   } catch (e) {
-    toast("開啟失敗：" + e, "err")
+    toast("開啟失敗：" + errorText(e), "err")
   }
 }
 wireDrop($("cvDrop"), async (file) => {
   try {
     setCvFile(await loadFromFile(file))
   } catch (e) {
-    toast("開啟失敗：" + (e.message || e), "err")
+    toast("開啟失敗：" + errorText(e), "err")
   }
 }, pickConvertImage)
 $("cvChange").addEventListener("click", pickConvertImage)
@@ -397,6 +400,7 @@ function setCvFile(file) {
   $("cvFmt").textContent = file.format
   $("cvDims").textContent = fmtDims(file.width, file.height)
   $("cvSize").textContent = fmtBytes(file.size)
+  $("cvAnim").classList.toggle("hidden", !file.animated)
   $("cvStart").disabled = false
   $("cvResult").classList.add("hidden")
   syncCvQuality()
@@ -425,8 +429,8 @@ $("cvStart").addEventListener("click", async () => {
   } catch (e) {
     const box = $("cvResult")
     box.className = "result err"
-    box.replaceChildren(h("h3", { text: "轉換失敗" }), h("div", { class: "path", text: String(e) }))
-    toast("轉換失敗：" + e, "err", 7000)
+    const detail = errorDetail(e)
+    box.replaceChildren(h("h3", { text: "轉換失敗" }), h("p", { class: "err-text", text: errorText(e) }), detail ? h("div", { class: "path", text: "詳細：" + detail }) : null)
   } finally {
     btn.disabled = false
     btn.classList.remove("busy")
@@ -448,13 +452,13 @@ function showCvResult(res, fmt) {
       h("div", { class: "size-bar out" }, [h("span", { text: "新檔" }), h("div", { class: "track" }, [barOut]), h("b", { text: fmtBytes(outB) })]),
     ]),
     h("div", { class: "delta " + (pct <= 0 ? "down" : "up"), text: pct <= 0 ? `小了 ${Math.abs(pct)}%` : `大了 ${pct}%` }),
+    cv.file?.animated ? h("div", { class: "pill warn", text: "這是動圖：只轉了第一格" }) : null,
     h("div", { class: "path", text: res.output_path })
   )
   requestAnimationFrame(() => {
     barIn.style.width = (inB / max) * 100 + "%"
     barOut.style.width = (outB / max) * 100 + "%"
   })
-  toast("轉換完成", "ok")
 }
 
 // ===================== Batch pages =====================
@@ -503,7 +507,7 @@ async function openRecent(path) {
     setUpFile(await loadFromPath(path))
     go("upscale")
   } catch (e) {
-    toast("無法開啟：" + e, "err")
+    toast("無法開啟：" + errorText(e), "err")
   }
 }
 

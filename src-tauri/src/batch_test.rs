@@ -10,6 +10,7 @@ fn tauri_command_flows() {
     folder_flows::batch_upscale_keeps_each_aspect_ratio(&app);
     folder_flows::single_upscale_scale_mode_and_conflict_rename(&app);
     folder_flows::ai_upscale_single_batch_and_fallback(&app);
+    folder_flows::review_fixes_2026_12(&app);
 }
 
 #[cfg(test)]
@@ -269,6 +270,7 @@ mod folder_flows {
             quality: None,
             output_folder: None,
             conflict: ConflictPolicy::Rename,
+            source_root: None,
         };
         tauri::async_runtime::block_on(batch_convert(dto, chan, state.clone())).unwrap();
         let ev = events.lock().unwrap();
@@ -318,6 +320,7 @@ mod folder_flows {
             quality: Some(80),
             output_folder: Some(out.to_string_lossy().to_string()),
             conflict: ConflictPolicy::Skip,
+            source_root: None,
         };
         assert!(tauri::async_runtime::block_on(batch_convert(dto.clone(), chan, state.clone())).is_err());
         state.allow_write_folder(&out.to_string_lossy());
@@ -546,6 +549,124 @@ mod folder_flows {
         assert!(err.contains("8192"), "{err}");
         assert!(!dir.join("huge.png").exists());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 2026-12 review fixes through the real commands: folder structure kept for
+    /// batch convert and batch upscale, transparent edges keep their colour,
+    /// batch reports AI fallback and animated sources.
+    pub(super) fn review_fixes_2026_12(app: &tauri::App) {
+        use crate::converter::ImageFormat;
+        let state = app.state::<AppState>();
+        let dir = temp("tree");
+        for sub in ["a", "b/c"] {
+            std::fs::create_dir_all(dir.join(sub)).unwrap();
+            save(&gradient(20, 10), &dir.join(sub).join("same.png"), ImageFormat::Png);
+        }
+        state.allow_read_folder(&dir.to_string_lossy());
+        let scan = tauri::async_runtime::block_on(scan_folder(dir.to_string_lossy().into(), true, state.clone())).unwrap();
+        let out = temp("tree_out");
+        state.allow_write_folder(&out.to_string_lossy());
+        let (chan, events) = channel::<BatchProgress>();
+        let dto = BatchConvertDto {
+            items: scan.files.iter().map(|f| f.path.clone()).collect(),
+            format: "jpg".into(),
+            quality: Some(85),
+            output_folder: Some(out.to_string_lossy().into()),
+            conflict: ConflictPolicy::Rename,
+            source_root: Some(dir.to_string_lossy().into()),
+        };
+        tauri::async_runtime::block_on(batch_convert(dto, chan, state.clone())).unwrap();
+        assert!(matches!(events.lock().unwrap().last(), Some(BatchProgress::Completed { successes: 2, .. })), "{:?}", events.lock().unwrap());
+        assert!(out.join("a/same.jpg").is_file());
+        assert!(out.join("b/c/same.jpg").is_file());
+        assert!(!out.join("same.jpg").exists(), "not flattened");
+
+        // Batch upscale into a not-yet-existing sub-folder of the output folder,
+        // with a transparent source: edges must stay red (no dark fringe).
+        let disc = dir.join("a").join("disc.png");
+        let img = image::RgbaImage::from_fn(32, 32, |x, y| {
+            let (dx, dy) = (x as i32 - 16, y as i32 - 16);
+            if dx * dx + dy * dy < 100 { image::Rgba([255, 0, 0, 255]) } else { image::Rgba([0, 0, 0, 0]) }
+        });
+        img.save(&disc).unwrap();
+        state.allow_read(&disc.to_string_lossy());
+        let target = out.join("up").join("a").join("disc_x4.png");
+        let (chan, events) = channel::<BatchProgress>();
+        let dto = BatchUpscaleDto {
+            items: vec![BatchItemDto { input_path: disc.to_string_lossy().into(), output_path: Some(target.to_string_lossy().into()) }],
+            backend: "cpu".into(),
+            algorithm: "lanczos3".into(),
+            keep_aspect_ratio: false,
+            target_width: 0,
+            target_height: 0,
+            quality: None,
+            size: Some(SizeSpec::Scale { factor: 4.0 }),
+            conflict: ConflictPolicy::Rename,
+        };
+        tauri::async_runtime::block_on(batch_upscale(dto, chan, state.clone(), app.handle().clone())).unwrap();
+        assert!(matches!(events.lock().unwrap().last(), Some(BatchProgress::Completed { successes: 1, .. })), "{:?}", events.lock().unwrap());
+        let up = image::open(&target).unwrap().to_rgba8();
+        let edge: Vec<_> = up.pixels().filter(|p| p[3] > 30 && p[3] < 220).collect();
+        assert!(!edge.is_empty());
+        let avg_r = edge.iter().map(|p| p[0] as u32).sum::<u32>() / edge.len() as u32;
+        assert!(avg_r > 230, "edge red {avg_r} (dark fringe)");
+
+        // A sub-folder that escapes the output folder is still refused.
+        let (chan, events) = channel::<BatchProgress>();
+        let dto = BatchUpscaleDto {
+            items: vec![BatchItemDto { input_path: disc.to_string_lossy().into(), output_path: Some(out.join("..").join("escape.png").to_string_lossy().into()) }],
+            backend: "cpu".into(),
+            algorithm: "lanczos3".into(),
+            keep_aspect_ratio: false,
+            target_width: 0,
+            target_height: 0,
+            quality: None,
+            size: Some(SizeSpec::Scale { factor: 2.0 }),
+            conflict: ConflictPolicy::Rename,
+        };
+        tauri::async_runtime::block_on(batch_upscale(dto, chan, state.clone(), app.handle().clone())).unwrap();
+        assert!(events.lock().unwrap().iter().any(|e| matches!(e, BatchProgress::ItemFailed { .. })));
+
+        // Animated GIF: batch convert flags it.
+        let gif = dir.join("anim.gif");
+        {
+            let f = std::fs::File::create(&gif).unwrap();
+            let mut enc = image::codecs::gif::GifEncoder::new(f);
+            let frames = [[255u8, 0, 0, 255], [0, 255, 0, 255]].map(|c| image::Frame::new(image::RgbaImage::from_pixel(8, 8, image::Rgba(c))));
+            enc.encode_frames(frames).unwrap();
+        }
+        state.allow_read(&gif.to_string_lossy());
+        let (chan, events) = channel::<BatchProgress>();
+        let dto = BatchConvertDto { items: vec![gif.to_string_lossy().into()], format: "png".into(), quality: None, output_folder: None, conflict: ConflictPolicy::Rename, source_root: None };
+        tauri::async_runtime::block_on(batch_convert(dto, chan, state.clone())).unwrap();
+        assert!(events.lock().unwrap().iter().any(|e| matches!(e, BatchProgress::ItemCompleted { info: Some(i), .. } if i.animated)), "{:?}", events.lock().unwrap());
+
+        // Batch AI without Vulkan: each item says it fell back.
+        let exe_dir = std::env::current_exe().unwrap().parent().unwrap().to_path_buf();
+        if crate::ai::locate(&exe_dir, None).exe.is_file() {
+            std::env::set_var("VK_ICD_FILENAMES", "/nonexistent/icd.json");
+            let (chan, events) = channel::<BatchProgress>();
+            let dto = BatchUpscaleDto {
+                items: vec![BatchItemDto { input_path: disc.to_string_lossy().into(), output_path: Some(dir.join("a").join("disc_ai.png").to_string_lossy().into()) }],
+                backend: "ai".into(),
+                algorithm: "realesrgan-anime".into(),
+                keep_aspect_ratio: false,
+                target_width: 0,
+                target_height: 0,
+                quality: None,
+                size: Some(SizeSpec::Scale { factor: 2.0 }),
+                conflict: ConflictPolicy::Rename,
+            };
+            tauri::async_runtime::block_on(batch_upscale(dto, chan, state.clone(), app.handle().clone())).unwrap();
+            std::env::remove_var("VK_ICD_FILENAMES");
+            assert!(
+                events.lock().unwrap().iter().any(|e| matches!(e, BatchProgress::ItemCompleted { info: Some(i), .. } if i.fallback.as_deref().is_some_and(|f| f.contains("AI")))),
+                "{:?}",
+                events.lock().unwrap()
+            );
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&out);
     }
 
     #[test]

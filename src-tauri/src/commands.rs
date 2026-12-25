@@ -48,6 +48,9 @@ pub struct ImageMeta {
     /// File size in bytes (0 when unknown).
     #[serde(default)]
     pub file_size: u64,
+    /// More than one frame (animated GIF/WebP/PNG): only the first is processed.
+    #[serde(default)]
+    pub animated: bool,
 }
 
 /// Result of loading an image from base64 (R1: drag-and-drop).
@@ -205,6 +208,10 @@ pub struct BatchConvertDto {
     pub output_folder: Option<String>,
     #[serde(default)]
     pub conflict: ConflictPolicy,
+    /// Scanned folder: with `output_folder`, keep each file's sub-folder path
+    /// below the output folder instead of flattening (name collisions).
+    #[serde(default)]
+    pub source_root: Option<String>,
 }
 
 /// Extra numbers for a finished batch item.
@@ -214,6 +221,12 @@ pub struct BatchItemInfo {
     pub output_bytes: u64,
     pub width: u32,
     pub height: u32,
+    /// Set when AI or GPU could not run and another algorithm was used.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fallback: Option<String>,
+    /// The source was animated; only its first frame was written.
+    #[serde(default)]
+    pub animated: bool,
 }
 
 /// One image found by `scan_folder`.
@@ -318,6 +331,10 @@ pub enum BatchProgress {
     },
 }
 
+/// Keeps the non-blocking log writer alive for the whole process.
+static LOG_GUARD: std::sync::OnceLock<tracing_appender::non_blocking::WorkerGuard> =
+    std::sync::OnceLock::new();
+
 // ---------------------------------------------------------------------------
 // App State (path allowlist + job tracking)
 // ---------------------------------------------------------------------------
@@ -363,7 +380,10 @@ impl AppState {
         let log_dir = Self::log_dir();
         let _ = std::fs::create_dir_all(&log_dir);
         let file_appender = rolling::daily(&log_dir, "cookiesincraft.log");
-        let (non_blocking, _guard) = tracing_appender::non_blocking(file_appender);
+        let (non_blocking, guard) = tracing_appender::non_blocking(file_appender);
+        // The guard must outlive the app: dropping it stops the writer thread,
+        // which left the log file empty (found in the 2026-12 review).
+        let _ = LOG_GUARD.set(guard);
 
         let _ = tracing_subscriber::fmt()
             .json()
@@ -764,6 +784,23 @@ fn is_derived_output_allowed(state: &AppState, input_path: &Path, output_path: &
         return true;
     }
 
+    // Inside a sub-folder of a selected output folder ("keep folder structure").
+    // Sub-folders may not exist yet; the existing part of the path must not
+    // leave the granted folder through a symlink or junction.
+    if let Some(granted) = output_parent.ancestors().skip(1).find(|a| folder_allowed(a)) {
+        let mut existing = output_parent;
+        while !existing.exists() {
+            match existing.parent() {
+                Some(p) => existing = p,
+                None => return false,
+            }
+        }
+        return match (existing.canonicalize(), granted.canonicalize()) {
+            (Ok(e), Ok(g)) => e.starts_with(&g),
+            _ => false,
+        };
+    }
+
     // Canonical-parent checks where sensible (symlinks / junctions).
     if let Ok(canonical) = output_parent.canonicalize() {
         // Canonical parent is a selected output folder.
@@ -925,14 +962,22 @@ fn ext_for_format(format: &str) -> Result<&'static str, String> {
 
 /// Read only the header to get an image's size.
 pub fn probe_dimensions(path: &Path) -> Option<(u32, u32)> {
-    if let Ok(reader) = image::io::Reader::open(path).and_then(|r| r.with_guessed_format()) {
-        if let Ok(dims) = reader.into_dimensions() {
-            return Some(dims);
+    let raw = (|| {
+        if let Ok(reader) = image::io::Reader::open(path).and_then(|r| r.with_guessed_format()) {
+            if let Ok(dims) = reader.into_dimensions() {
+                return Some(dims);
+            }
         }
+        let file = std::fs::File::open(path).ok()?;
+        let decoder = image_webp::WebPDecoder::new(std::io::BufReader::new(file)).ok()?;
+        Some(decoder.dimensions())
+    })()?;
+    // Report the upright size, as the image is turned by its EXIF orientation.
+    if crate::converter::orientation_swaps_axes(crate::converter::orientation_of_path(path)) {
+        Some((raw.1, raw.0))
+    } else {
+        Some(raw)
     }
-    let file = std::fs::File::open(path).ok()?;
-    let decoder = image_webp::WebPDecoder::new(std::io::BufReader::new(file)).ok()?;
-    Some(decoder.dimensions())
 }
 
 /// Maximum number of images `scan_folder` returns.
@@ -1136,6 +1181,7 @@ pub fn load_image(
         format,
         preview,
         file_size: file_len(Path::new(&path)),
+        animated: Converter::is_animated(Path::new(&path)),
     })
 }
 
@@ -1217,11 +1263,10 @@ pub fn load_image_from_base64(
 
     let format = format_from_path(std::path::Path::new(&clean_name));
 
-    // Write to temp file
+    // Write the dropped bytes as they are: re-encoding (the old `image.save`)
+    // recompressed JPEGs at quality 75 before upscaling and dropped metadata.
     let temp_path = session_dir.join(&clean_name);
-    image
-        .save(&temp_path)
-        .map_err(|e| format!("failed to write temp file: {}", e))?;
+    std::fs::write(&temp_path, &bytes).map_err(|e| format!("failed to write temp file: {}", e))?;
 
     // Temp directory quota check: single file 100 MB, global total 500 MB across all sessions (SEC2, I1, SEC11)
     // Enforced in cleanup_stale_temp_dirs and here for current session
@@ -1278,6 +1323,7 @@ pub fn load_image_from_base64(
             format,
             preview,
             file_size: file_len(&temp_path),
+            animated: Converter::is_animated(&temp_path),
         },
     })
 }
@@ -1444,6 +1490,9 @@ pub fn convert_one(
         .file_stem()
         .and_then(|s| s.to_str())
         .ok_or_else(|| "invalid file name".to_string())?;
+    if !output_dir.exists() {
+        std::fs::create_dir_all(output_dir).map_err(|e| format!("failed to create output folder {output_dir:?}: {e}"))?;
+    }
     let wanted = output_dir.join(format!("{stem}.{ext}"));
     let Some((output, overwrite)) = resolve_conflict(input, &wanted, conflict)? else {
         return Ok(None);
@@ -1467,6 +1516,8 @@ pub fn convert_one(
             output_bytes: file_len(&output),
             width,
             height,
+            fallback: None,
+            animated: Converter::is_animated(input),
         },
     )))
 }
@@ -1487,6 +1538,9 @@ pub async fn batch_convert(
     ext_for_format(&dto.format)?;
     for item in &dto.items {
         state.check_read(item)?;
+    }
+    if let Some(root) = &dto.source_root {
+        state.check_read_folder(root)?;
     }
     if let Some(folder) = &dto.output_folder {
         if !state.is_write_folder_allowed(folder) {
@@ -1525,7 +1579,18 @@ pub async fn batch_convert(
         });
         let input = PathBuf::from(item);
         let output_dir = match &dto.output_folder {
-            Some(f) => PathBuf::from(f),
+            Some(f) => {
+                let sub = dto
+                    .source_root
+                    .as_deref()
+                    .and_then(|root| input.parent()?.strip_prefix(root).ok())
+                    .filter(|rel| !rel.as_os_str().is_empty())
+                    .map(Path::to_path_buf);
+                match sub {
+                    Some(rel) => PathBuf::from(f).join(rel),
+                    None => PathBuf::from(f),
+                }
+            }
             None => input.parent().map(Path::to_path_buf).unwrap_or_default(),
         };
         let probe = output_dir.join("probe.out");
@@ -1816,6 +1881,13 @@ async fn execute_upscale(
         }
     }
 
+    // "Keep folder structure" outputs go to sub-folders that may not exist yet.
+    if let Some(parent) = job.output_path.parent().filter(|p| !p.exists()) {
+        std::fs::create_dir_all(parent).map_err(|e| {
+            ExecuteUpscaleError::Failed(format!("failed to create output folder {parent:?}: {e}"))
+        })?;
+    }
+
     if let Some(channel) = on_event {
         let _ = channel.send(UpscaleProgress::Started {
             job_id: job_id.clone(),
@@ -1838,6 +1910,9 @@ async fn execute_upscale(
         error
     })?;
     let (source_width, source_height) = image.dimensions();
+    // Give fully transparent pixels their neighbours' colour so no algorithm
+    // drags the black under transparency into the edges (dark fringe).
+    let image = crate::converter::bleed_transparent(&image).unwrap_or(image);
     let sized = match size {
         Some(spec) => compute_target_size(source_width, source_height, spec),
         None => validate_dimensions(job.target_width, job.target_height)
@@ -2359,6 +2434,8 @@ pub async fn batch_upscale(
                         output_bytes: result.output_bytes,
                         width: result.width,
                         height: result.height,
+                        fallback: result.fallback_reason.clone().filter(|_| result.used_fallback),
+                        animated: Converter::is_animated(Path::new(&item.input_path)),
                     }),
                 });
             }

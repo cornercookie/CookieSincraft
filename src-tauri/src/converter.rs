@@ -154,7 +154,8 @@ impl Converter {
     pub fn load_image(path: &Path) -> Result<DynamicImage, ConverterError> {
         let file = File::open(path)
             .map_err(|e| ConverterError::Io(format!("failed to open image {path:?}: {e}")))?;
-        Self::decode_reader(BufReader::new(file), &format!("{path:?}"))
+        let image = Self::decode_reader(BufReader::new(file), &format!("{path:?}"))?;
+        Ok(apply_orientation(image, orientation_of_path(path)))
     }
 
     /// Read an image from an in-memory byte slice using the same bounded
@@ -163,7 +164,29 @@ impl Converter {
     /// The caller is responsible for bounding the input bytes themselves;
     /// this function bounds the decoded dimensions and pixel buffer.
     pub fn load_image_from_bytes(bytes: &[u8]) -> Result<DynamicImage, ConverterError> {
-        Self::decode_reader(Cursor::new(bytes), "<memory>")
+        let image = Self::decode_reader(Cursor::new(bytes), "<memory>")?;
+        Ok(apply_orientation(image, orientation_of_reader(&mut Cursor::new(bytes))))
+    }
+
+    /// True when the file holds more than one frame (animated GIF, WebP or PNG).
+    /// Only the first frame is processed, so the UI warns about it.
+    pub fn is_animated(path: &Path) -> bool {
+        use image::AnimationDecoder;
+        let Ok(file) = File::open(path) else { return false };
+        let reader = BufReader::new(file);
+        let Ok(r) = Reader::new(reader).with_guessed_format() else { return false };
+        match r.format() {
+            Some(image::ImageFormat::Gif) => image::codecs::gif::GifDecoder::new(r.into_inner())
+                .map(|d| d.into_frames().take(2).filter(|f| f.is_ok()).count() > 1)
+                .unwrap_or(false),
+            Some(image::ImageFormat::WebP) => image_webp::WebPDecoder::new(r.into_inner())
+                .map(|d| d.is_animated())
+                .unwrap_or(false),
+            Some(image::ImageFormat::Png) => image::codecs::png::PngDecoder::new(r.into_inner())
+                .map(|d| d.is_apng())
+                .unwrap_or(false),
+            _ => false,
+        }
     }
 
     /// Guess the format and decode from one already-open reader.
@@ -525,10 +548,38 @@ impl Converter {
             Err(e) if e.kind() == ErrorKind::AlreadyExists => Err(ConverterError::Io(format!(
                 "output file already exists: {path:?}"
             ))),
-            Err(e) => Err(ConverterError::Io(format!(
-                "failed to publish staged output to {path:?}: {e}"
-            ))),
+            // FAT32 / exFAT USB drives and some network shares have no hard
+            // links: fall back to an exclusive create + copy, which still never
+            // replaces an existing file.
+            Err(_) => Self::publish_by_copy(staging, path),
         }
+    }
+
+    /// No-clobber publication without hard links: create `path` exclusively and
+    /// copy the staged bytes into it. A failed copy removes the partial target.
+    pub(crate) fn publish_by_copy(staging: &Path, path: &Path) -> Result<(), ConverterError> {
+        let mut target = match OpenOptions::new().write(true).create_new(true).open(path) {
+            Ok(f) => f,
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => {
+                return Err(ConverterError::Io(format!("output file already exists: {path:?}")))
+            }
+            Err(e) => {
+                return Err(ConverterError::Io(format!(
+                    "failed to publish staged output to {path:?}: {e}"
+                )))
+            }
+        };
+        let copied = File::open(staging)
+            .and_then(|mut src| std::io::copy(&mut src, &mut target))
+            .and_then(|_| target.sync_all());
+        if let Err(e) = copied {
+            drop(target);
+            let _ = std::fs::remove_file(path);
+            return Err(ConverterError::Io(format!(
+                "failed to publish staged output to {path:?}: {e}"
+            )));
+        }
+        Ok(())
     }
 
     /// Adapt `image` to the constraints of the target encoder.
@@ -543,7 +594,9 @@ impl Converter {
         match format {
             ImageFormat::Ico if image.width() > ICO_MAX_DIM || image.height() > ICO_MAX_DIM => {
                 Cow::Owned(DynamicImage::ImageRgba8(
-                    image
+                    bleed_transparent(image)
+                        .as_ref()
+                        .unwrap_or(image)
                         .resize(ICO_MAX_DIM, ICO_MAX_DIM, image::imageops::FilterType::Lanczos3)
                         .to_rgba8(),
                 ))
@@ -602,6 +655,92 @@ impl Converter {
             _ => Ok(DEFAULT_JPEG_QUALITY),
         }
     }
+}
+
+/// EXIF orientation tag (1..=8) of an image file; 1 when absent or unreadable.
+pub fn orientation_of_path(path: &Path) -> u32 {
+    File::open(path)
+        .map(|f| orientation_of_reader(&mut BufReader::new(f)))
+        .unwrap_or(1)
+}
+
+/// EXIF orientation from JPEG, TIFF, PNG (eXIf) or WebP containers.
+pub fn orientation_of_reader<R: BufRead + Seek>(reader: &mut R) -> u32 {
+    exif::Reader::new()
+        .read_from_container(reader)
+        .ok()
+        .and_then(|e| {
+            e.get_field(exif::Tag::Orientation, exif::In::PRIMARY)
+                .and_then(|f| f.value.get_uint(0))
+        })
+        .filter(|o| (1..=8).contains(o))
+        .unwrap_or(1)
+}
+
+/// Turn decoded pixels upright according to the EXIF orientation tag, so phone
+/// photos taken in portrait are processed (and saved) the way viewers show them.
+pub fn apply_orientation(image: DynamicImage, orientation: u32) -> DynamicImage {
+    match orientation {
+        2 => image.fliph(),
+        3 => image.rotate180(),
+        4 => image.flipv(),
+        5 => image.rotate90().fliph(),
+        6 => image.rotate90(),
+        7 => image.rotate270().fliph(),
+        8 => image.rotate270(),
+        _ => image,
+    }
+}
+
+/// Whether an orientation swaps width and height.
+pub fn orientation_swaps_axes(orientation: u32) -> bool {
+    (5..=8).contains(&orientation)
+}
+
+/// "Alpha bleeding": give fully transparent pixels the colour of the nearest
+/// visible pixel (alpha stays 0). Resampling then mixes edges with that colour
+/// instead of the black usually stored under transparency, which removed the
+/// dark fringe every algorithm drew around transparent edges.
+/// Returns `None` when the image has no fully transparent pixel next to a
+/// visible one (nothing to do).
+pub fn bleed_transparent(image: &DynamicImage) -> Option<DynamicImage> {
+    if !image.color().has_alpha() {
+        return None;
+    }
+    let mut rgba = image.to_rgba8();
+    let (w, h) = (rgba.width() as usize, rgba.height() as usize);
+    let mut filled: Vec<bool> = rgba.pixels().map(|p| p[3] > 0).collect();
+    if filled.iter().all(|&f| f) || !filled.iter().any(|&f| f) {
+        return None;
+    }
+    // Seed with visible pixels that touch a transparent one; the queue then only
+    // holds the moving frontier (u32 indices), so memory stays small.
+    let neighbours = |i: usize| {
+        let (x, y) = (i % w, i / w);
+        [
+            (x > 0).then(|| i - 1),
+            (x + 1 < w).then(|| i + 1),
+            (y > 0).then(|| i - w),
+            (y + 1 < h).then(|| i + w),
+        ]
+    };
+    let mut queue: std::collections::VecDeque<u32> = (0..w * h)
+        .filter(|&i| filled[i] && neighbours(i).iter().flatten().any(|&n| !filled[n]))
+        .map(|i| i as u32)
+        .collect();
+    let raw: &mut [u8] = rgba.as_mut();
+    while let Some(i) = queue.pop_front() {
+        let i = i as usize;
+        let colour = [raw[i * 4], raw[i * 4 + 1], raw[i * 4 + 2]];
+        for n in neighbours(i).into_iter().flatten() {
+            if !filled[n] {
+                filled[n] = true;
+                raw[n * 4..n * 4 + 3].copy_from_slice(&colour);
+                queue.push_back(n as u32);
+            }
+        }
+    }
+    Some(DynamicImage::ImageRgba8(rgba))
 }
 
 /// Composite an image with alpha over a white background.
@@ -1065,4 +1204,93 @@ mod tests {
         let raw = result.to_rgba8().into_raw();
         assert_eq!(raw, rgba);
     }
+
+    /// JPEG with an EXIF APP1 segment holding only an Orientation tag.
+    fn jpeg_with_orientation(w: u32, h: u32, orientation: u16) -> Vec<u8> {
+        let img = image::RgbImage::from_fn(w, h, |x, _| if x < w / 4 { image::Rgb([0, 0, 255]) } else { image::Rgb([200, 40, 40]) });
+        let mut jpeg = Vec::new();
+        DynamicImage::ImageRgb8(img).write_to(&mut Cursor::new(&mut jpeg), ImageOutputFormat::Jpeg(95)).unwrap();
+        let mut tiff = b"II*\0\x08\0\0\0".to_vec();
+        tiff.extend_from_slice(&1u16.to_le_bytes());
+        tiff.extend_from_slice(&0x0112u16.to_le_bytes());
+        tiff.extend_from_slice(&3u16.to_le_bytes());
+        tiff.extend_from_slice(&1u32.to_le_bytes());
+        tiff.extend_from_slice(&orientation.to_le_bytes());
+        tiff.extend_from_slice(&[0, 0]);
+        tiff.extend_from_slice(&0u32.to_le_bytes());
+        let mut app1 = b"Exif\0\0".to_vec();
+        app1.extend_from_slice(&tiff);
+        let mut out = vec![0xFF, 0xD8, 0xFF, 0xE1];
+        out.extend_from_slice(&((app1.len() + 2) as u16).to_be_bytes());
+        out.extend_from_slice(&app1);
+        out.extend_from_slice(&jpeg[2..]);
+        out
+    }
+
+    #[test]
+    fn exif_orientation_is_applied_on_load() {
+        use image::GenericImageView;
+        let dir = std::env::temp_dir().join(format!("cs-orient-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for (o, dims) in [(1u16, (60, 40)), (3, (60, 40)), (6, (40, 60)), (8, (40, 60))] {
+            let bytes = jpeg_with_orientation(60, 40, o);
+            let path = dir.join(format!("o{o}.jpg"));
+            std::fs::write(&path, &bytes).unwrap();
+            let img = Converter::load_image(&path).unwrap();
+            assert_eq!(img.dimensions(), dims, "orientation {o}");
+            assert_eq!(Converter::load_image_from_bytes(&bytes).unwrap().dimensions(), dims);
+            assert_eq!(orientation_of_path(&path), o as u32);
+        }
+        // Orientation 6 = rotate 90 clockwise: the blue left strip ends up on top.
+        let img = Converter::load_image(&dir.join("o6.jpg")).unwrap().to_rgb8();
+        assert!(img.get_pixel(20, 2)[2] > 150 && img.get_pixel(20, 2)[0] < 100, "{:?}", img.get_pixel(20, 2));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn bleed_fills_transparent_rgb_only() {
+        let mut img = image::RgbaImage::from_pixel(5, 1, image::Rgba([0, 0, 0, 0]));
+        img.put_pixel(0, 0, image::Rgba([255, 0, 0, 255]));
+        img.put_pixel(4, 0, image::Rgba([0, 0, 255, 128]));
+        let out = bleed_transparent(&DynamicImage::ImageRgba8(img)).unwrap().to_rgba8();
+        assert_eq!(out.get_pixel(1, 0).0, [255, 0, 0, 0]);
+        assert_eq!(out.get_pixel(3, 0).0, [0, 0, 255, 0]);
+        assert_eq!(out.get_pixel(4, 0).0, [0, 0, 255, 128], "visible pixels untouched");
+        assert!(bleed_transparent(&DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(2, 2, image::Rgba([1, 2, 3, 255])))).is_none());
+        assert!(bleed_transparent(&DynamicImage::ImageRgb8(image::RgbImage::new(2, 2))).is_none());
+    }
+
+    #[test]
+    fn publish_by_copy_never_replaces_and_writes_bytes() {
+        let dir = std::env::temp_dir().join(format!("cs-copy-publish-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let staging = dir.join("a.part");
+        std::fs::write(&staging, b"new bytes").unwrap();
+        let target = dir.join("out.png");
+        Converter::publish_by_copy(&staging, &target).unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), b"new bytes");
+        std::fs::write(&staging, b"other").unwrap();
+        let err = Converter::publish_by_copy(&staging, &target).unwrap_err();
+        assert!(err.to_string().contains("already exists"), "{err}");
+        assert_eq!(std::fs::read(&target).unwrap(), b"new bytes");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn animated_detection() {
+        let dir = std::env::temp_dir().join(format!("cs-anim-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let gif = dir.join("a.gif");
+        {
+            let mut enc = image::codecs::gif::GifEncoder::new(File::create(&gif).unwrap());
+            let frames = [[255u8, 0, 0, 255], [0, 255, 0, 255]].map(|c| image::Frame::new(image::RgbaImage::from_pixel(4, 4, image::Rgba(c))));
+            enc.encode_frames(frames).unwrap();
+        }
+        assert!(Converter::is_animated(&gif));
+        let png = dir.join("b.png");
+        make_rgba_test_image(&png);
+        assert!(!Converter::is_animated(&png));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
+

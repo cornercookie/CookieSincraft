@@ -4,7 +4,7 @@
  * review the matching files and untick any you don't want → choose the
  * target (format, or resolution) → run, with live progress per file. */
 import { invoke, makeChannel } from "./ipc.js"
-import { h, toast, fmtBytes, fmtDims, baseName, dirName, ring, icons, stemOf } from "./ui.js"
+import { h, toast, fmtBytes, fmtDims, baseName, dirName, joinPath, ring, icons, stemOf, errorText, errorDetail } from "./ui.js"
 import { createUpscaleOptions, createFormatPicker, qualityRule, computeSize, OUTPUT_FORMATS } from "./options.js"
 import { settings, prefs, outputExt, outputPathFor, saveSettings } from "./store.js"
 
@@ -25,6 +25,7 @@ export function createBatchPage(root, kind) {
     outMode: prefs.get(key("outMode"), "source"),
     outFolder: null,
     conflict: prefs.get(key("conflict"), "rename"),
+    keepTree: prefs.get(key("keepTree"), true),
     running: false,
     batchId: null,
   }
@@ -151,6 +152,7 @@ export function createBatchPage(root, kind) {
       h("button", { class: "radio-card" + (state.outMode === "folder" ? " on" : ""), onclick: () => setOut("folder", true) }, [h("b", { text: "指定資料夾" }), outFolderText])
     )
     outFolderText.textContent = state.outFolder ? baseName(state.outFolder) || state.outFolder : "點此選擇"
+    syncKeepTree()
   }
   async function setOut(mode, pick = false) {
     if (mode === "folder" && (pick || !state.outFolder)) {
@@ -161,6 +163,16 @@ export function createBatchPage(root, kind) {
     state.outMode = mode
     prefs.set(key("outMode"), mode === "folder" ? "source" : mode) // folder grant is per session
     renderOut()
+  }
+  const keepTree = h("input", { type: "checkbox" })
+  keepTree.checked = state.keepTree
+  keepTree.addEventListener("change", () => {
+    state.keepTree = keepTree.checked
+    prefs.set(key("keepTree"), state.keepTree)
+  })
+  const keepTreeRow = h("label", { class: "switch keep-tree hidden" }, [keepTree, "保留子資料夾結構"])
+  function syncKeepTree() {
+    keepTreeRow.classList.toggle("hidden", !(state.outMode === "folder" && state.files.some((f) => dirName(f.relative || ""))))
   }
   const conflict = h("select", { class: "select" }, [
     h("option", { value: "rename", text: "自動改名（保留兩個檔）" }),
@@ -182,7 +194,7 @@ export function createBatchPage(root, kind) {
   const right = h("aside", { class: "card controls" }, [
     h("div", { class: "section-title" }, [h("span", { class: "step-no", text: "3" }), isUpscale ? "放大設定" : "目標格式"]),
     optHost,
-    h("div", { class: "field" }, [h("label", { text: "存到哪裡" }), outCards]),
+    h("div", { class: "field" }, [h("label", { text: "存到哪裡" }), outCards, keepTreeRow]),
     h("div", { class: "field" }, [h("label", { text: "檔名重複時" }), conflict]),
     h("div", { class: "summary" }, [summaryN, " ", summaryS]),
     btnStart,
@@ -309,7 +321,7 @@ export function createBatchPage(root, kind) {
       state.folder = folder
       await scan()
     } catch (e) {
-      toast("無法開啟資料夾：" + e, "err")
+      toast("無法開啟資料夾：" + errorText(e), "err")
     }
   }
 
@@ -322,7 +334,7 @@ export function createBatchPage(root, kind) {
       pathSub.textContent = `找到 ${res.files.length} 張圖片${res.truncated ? "（已達 20000 張上限）" : ""}${state.recursive ? "，含子資料夾" : ""}`
     } catch (e) {
       pathSub.textContent = "掃描失敗"
-      toast("掃描失敗：" + e, "err")
+      toast("掃描失敗：" + errorText(e), "err")
     }
   }
 
@@ -357,18 +369,20 @@ export function createBatchPage(root, kind) {
     state.shown = PAGE_SIZE
     log.replaceChildren()
     progress.classList.add("hidden")
+    syncKeepTree()
     renderFormats()
     renderList()
   }
 
   // ---------- run ----------
-  function logItem(kind, file, right, err) {
+  function logItem(kind, file, right, err, note) {
     const icon = { ok: "✓", skip: "–", fail: "✕" }[kind]
-    const el = h("div", { class: `log-item ${kind}` }, [
+    const el = h("div", { class: `log-item ${kind}${note ? " noted" : ""}` }, [
       h("span", { class: "ico", text: icon }),
       h("span", { class: "t", text: baseName(file), title: file }),
       h("span", { class: "r", text: right || "" }),
-      err ? h("span", { class: "err", text: err }) : null,
+      err ? h("span", { class: "err", text: kind === "fail" ? errorText(err) : err, title: errorDetail(err) || null }) : null,
+      note ? h("span", { class: "note", text: note.text, title: note.title || null }) : null,
     ])
     log.prepend(el)
   }
@@ -388,6 +402,8 @@ export function createBatchPage(root, kind) {
     let failed = 0
     let savedIn = 0
     let savedOut = 0
+    let fellBack = 0
+    let animated = 0
     state.running = true
     btnStart.disabled = true
     btnStart.classList.add("busy")
@@ -417,7 +433,16 @@ export function createBatchPage(root, kind) {
             savedIn += info.input_bytes
             savedOut += info.output_bytes
           }
-          logItem("ok", ev.output_path, info ? (isUpscale ? `${fmtDims(info.width, info.height)} · ${fmtBytes(info.output_bytes)}` : `${fmtBytes(info.input_bytes)} → ${fmtBytes(info.output_bytes)}`) : "")
+          const notes = []
+          if (info?.fallback) {
+            fellBack++
+            notes.push(/^AI/.test(info.fallback) ? (/Anime4K/.test(info.fallback) ? "AI 無法使用，改用 Anime4K" : "AI 無法使用，改用 CPU Lanczos3") : "GPU 無法使用，改用 CPU Lanczos3")
+          }
+          if (info?.animated) {
+            animated++
+            notes.push("動圖：只處理第一格")
+          }
+          logItem("ok", ev.output_path, info ? (isUpscale ? `${fmtDims(info.width, info.height)} · ${fmtBytes(info.output_bytes)}` : `${fmtBytes(info.input_bytes)} → ${fmtBytes(info.output_bytes)}`) : "", null, notes.length ? { text: notes.join("；"), title: info?.fallback } : null)
           break
         }
         case "ItemSkipped":
@@ -452,15 +477,17 @@ export function createBatchPage(root, kind) {
       const parts = [`成功 ${ok}`]
       if (skipped) parts.push(`略過 ${skipped}`)
       if (failed) parts.push(`失敗 ${failed}`)
+      if (fellBack) parts.push(`${fellBack} 張改用一般演算法`)
+      if (animated) parts.push(`${animated} 張動圖只處理第一格`)
       progTitle.textContent = kindOfEnd === "Completed" ? "完成！" : kindOfEnd === "Cancelled" ? "已取消" : "批次失敗"
       let sub = parts.join(" · ")
       if (!isUpscale && savedIn && savedOut) {
         const diff = savedOut - savedIn
         sub += ` · 總大小 ${fmtBytes(savedIn)} → ${fmtBytes(savedOut)}（${diff <= 0 ? "省下" : "多了"} ${fmtBytes(Math.abs(diff))}）`
       }
-      if (error) sub += ` · ${error}`
+      if (error) sub += ` · ${errorText(error)}`
       progSub.textContent = sub
-      toast(`${isUpscale ? "批次放大" : "批次轉檔"}${progTitle.textContent} ${parts.join("、")}`, failed ? "warn" : kindOfEnd === "Completed" ? "ok" : "warn")
+      toast(`${isUpscale ? "批次放大" : "批次轉檔"}${progTitle.textContent} ${parts.join("、")}`, failed || fellBack ? "warn" : kindOfEnd === "Completed" ? "ok" : "warn")
       updateSummary()
     }
 
@@ -468,9 +495,10 @@ export function createBatchPage(root, kind) {
     try {
       if (isUpscale) {
         const o = upOpts.get()
+        const tree = outFolder && state.keepTree && state.folder
         const items = sel.map((f) => ({
           input_path: f.path,
-          output_path: outputPathFor(f.path, o.spec, outputExt(f.path, upFormat.value), outFolder),
+          output_path: outputPathFor(f.path, o.spec, outputExt(f.path, upFormat.value), tree && dirName(f.relative) ? joinPath(outFolder, dirName(f.relative).replace(/\//g, sepOf(outFolder))) : outFolder),
         }))
         await invoke("batch_upscale", {
           dto: { items, backend: o.backend, algorithm: o.algorithm, quality, size: o.size, conflict: state.conflict },
@@ -478,7 +506,7 @@ export function createBatchPage(root, kind) {
         })
       } else {
         await invoke("batch_convert", {
-          dto: { items: sel.map((f) => f.path), format: fmtPicker.get(), quality, output_folder: outFolder, conflict: state.conflict },
+          dto: { items: sel.map((f) => f.path), format: fmtPicker.get(), quality, output_folder: outFolder, conflict: state.conflict, source_root: outFolder && state.keepTree && state.folder ? state.folder : null },
           onEvent: channel,
         })
       }
@@ -503,6 +531,11 @@ export function createBatchPage(root, kind) {
   renderList()
   updateQuality()
   return { refresh: updateSummary, stem: stemOf }
+}
+
+/** Path separator used by `folder` (Windows paths use "\\"). */
+function sepOf(folder) {
+  return folder.includes("\\") && !folder.includes("/") ? "\\" : "/"
 }
 
 export { OUTPUT_FORMATS }

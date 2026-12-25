@@ -23,12 +23,30 @@ use crate::commands::{
 };
 use crate::settings::{read_settings, write_settings};
 
+/// Shrink the window to fit the screen's work area (e.g. a 1080p laptop at 150%
+/// scaling is only 1280×720 logical, smaller than the default 1360×880) and centre it.
+fn fit_to_screen(window: &tauri::WebviewWindow) {
+    let Ok(Some(monitor)) = window.current_monitor() else { return };
+    let scale = monitor.scale_factor();
+    let area = monitor.work_area().size.to_logical::<f64>(scale);
+    let Ok(size) = window.outer_size() else { return };
+    let size = size.to_logical::<f64>(scale);
+    let (max_w, max_h) = (area.width * 0.96, area.height * 0.96);
+    if size.width > max_w || size.height > max_h {
+        let _ = window.set_size(tauri::LogicalSize::new(size.width.min(max_w), size.height.min(max_h)));
+    }
+    let _ = window.center();
+}
+
 fn main() {
     tauri::Builder::default()
         .manage(AppState::new())
         .setup(|app| {
-            #[cfg(debug_assertions)]
-            app.get_webview_window("main").unwrap().open_devtools();
+            if let Some(window) = app.get_webview_window("main") {
+                fit_to_screen(&window);
+                #[cfg(debug_assertions)]
+                window.open_devtools();
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

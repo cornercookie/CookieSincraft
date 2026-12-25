@@ -34,8 +34,8 @@
         "title": "CookieSincraft 曲奇芯刻",
         "width": 1360,
         "height": 880,
-        "minWidth": 1024,
-        "minHeight": 680,
+        "minWidth": 960,
+        "minHeight": 600,
         "dragDropEnabled": false
       }
     ],

@@ -88,6 +88,7 @@
                 <div class="file-badge grow"><span class="ext" id="upExt">PNG</span><span class="name" id="upName"></span></div>
                 <span class="pill" id="upDims"></span>
                 <span class="pill" id="upSize"></span>
+                <span class="pill warn hidden" id="upAnim" title="GIF／WebP 動圖目前只處理第一格">動圖・只放大第一格</span>
                 <button class="btn btn-sm" id="upChange">更換圖片</button>
               </div>
               <div class="canvas" id="upCanvas">
@@ -97,7 +98,7 @@
               </div>
               <div class="compare hidden" id="upCompare">
                 <div class="compare-head">
-                  <div class="section-title"><span>細節比較 · 1:1 像素</span></div>
+                  <div class="section-title nowrap"><span>細節比較 · 1:1 像素</span></div>
                   <span class="pill" id="upCompareInfo"></span>
                 </div>
                 <div class="compare-frame" id="upCompareFrame">
@@ -170,6 +171,7 @@
                   <dt>尺寸</dt><dd id="cvDims"></dd>
                   <dt>大小</dt><dd id="cvSize"></dd>
                 </dl>
+                <div class="pill warn hidden anim-note" id="cvAnim">動圖：只會轉換第一格</div>
                 <button class="btn btn-sm" id="cvChange">更換圖片</button>
               </div>
             </div>
