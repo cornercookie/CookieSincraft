@@ -4,7 +4,7 @@
  * review the matching files and untick any you don't want → choose the
  * target (format, or resolution) → run, with live progress per file. */
 import { invoke, makeChannel } from "./ipc.js"
-import { h, toast, isOnScreen, fmtBytes, fmtDims, baseName, dirName, joinPath, ring, icons, stemOf, errorText, errorDetail } from "./ui.js"
+import { h, toast, isOnScreen, setParts, fmtBytes, fmtDims, baseName, dirName, joinPath, ring, icons, stemOf, errorText, errorDetail } from "./ui.js"
 import { createUpscaleOptions, createFormatPicker, qualityRule, computeSize, OUTPUT_FORMATS } from "./options.js"
 import { settings, prefs, outputExt, outputPathFor, saveSettings } from "./store.js"
 
@@ -244,7 +244,7 @@ export function createBatchPage(root, kind) {
     const sel = selected()
     const bytes = sel.reduce((a, f) => a + (f.size || 0), 0)
     summaryN.textContent = String(sel.length)
-    summaryS.textContent = `個檔案已選 · 共 ${fmtBytes(bytes)}`
+    setParts(summaryS, ["個檔案已選", `共 ${fmtBytes(bytes)}`])
     countAside.textContent = state.files.length ? `已選 ${sel.length} / ${filtered().length}` : ""
     const list = filtered()
     headCheck.checked = list.length > 0 && list.every((f) => f.on)
@@ -481,13 +481,13 @@ export function createBatchPage(root, kind) {
       if (fellBack) parts.push(`${fellBack} 張改用一般演算法`)
       if (animated) parts.push(`${animated} 張動圖只處理第一格`)
       progTitle.textContent = kindOfEnd === "Completed" ? "完成！" : kindOfEnd === "Cancelled" ? "已取消" : "批次失敗"
-      let sub = parts.join(" · ")
+      const segs = [...parts]
       if (!isUpscale && savedIn && savedOut) {
         const diff = savedOut - savedIn
-        sub += ` · 總大小 ${fmtBytes(savedIn)} → ${fmtBytes(savedOut)}（${diff <= 0 ? "省下" : "多了"} ${fmtBytes(Math.abs(diff))}）`
+        segs.push(`總大小 ${fmtBytes(savedIn)} → ${fmtBytes(savedOut)}`, `${diff <= 0 ? "省下" : "多了"} ${fmtBytes(Math.abs(diff))}`)
       }
-      if (error) sub += ` · ${errorText(error)}`
-      progSub.textContent = sub
+      setParts(progSub, segs)
+      if (error) progSub.append(" · ", errorText(error))
       // The progress panel shows the result; notify only when the user left the page.
       if (!isOnScreen(root)) toast(`${isUpscale ? "批次放大" : "批次轉檔"}${progTitle.textContent} ${parts.join("、")}`, failed || fellBack ? "warn" : kindOfEnd === "Completed" ? "ok" : "warn", 7000, root.closest(".page")?.id)
       updateSummary()

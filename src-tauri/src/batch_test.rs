@@ -292,6 +292,16 @@ mod folder_flows {
             .iter()
             .map(|(p, _)| Path::new(p).file_name().unwrap().to_string_lossy().to_string())
             .collect();
+        // Each row reports its own file's sizes, not a shared value.
+        for (out, info) in completed.iter() {
+            assert_eq!(info.output_bytes, std::fs::metadata(out).unwrap().len(), "{out}");
+        }
+        let a_info = &completed.iter().find(|(p, _)| p.ends_with("a (1).png")).unwrap().1;
+        let b_info = &completed.iter().find(|(p, _)| p.ends_with("b.png")).unwrap().1;
+        assert_eq!(a_info.input_bytes, std::fs::metadata(dir.join("a.webp")).unwrap().len());
+        assert_eq!(b_info.input_bytes, std::fs::metadata(dir.join("b.WEBP")).unwrap().len());
+        assert_ne!(a_info.input_bytes, b_info.input_bytes, "different sources, different sizes");
+        assert_ne!(a_info.output_bytes, b_info.output_bytes);
         assert!(names.contains(&"a (1).png".to_string()), "{names:?}");
         assert!(names.contains(&"b.png".to_string()), "{names:?}");
         assert_eq!(image::image_dimensions(dir.join("a.png")).unwrap(), (5, 5), "untouched");

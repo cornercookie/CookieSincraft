@@ -114,10 +114,18 @@ export async function invoke(cmd, args) {
         else if (i === 4) ch.onmessage({ event: "ItemFailed", batch_id: "job-9", done: i, total: items.length, current: p, error: "failed to decode image at \"" + p + "\": Format error decoding Png: CRC error" })
         else {
           const fallback = cmd === "batch_upscale" && args.dto.backend === "ai" && i === 2 ? "AI 放大無法使用（找不到可用的 Vulkan 顯示卡，無法執行 AI 放大），已改用 CPU Lanczos3" : undefined
-          ch.onmessage({ event: "ItemCompleted", batch_id: "job-9", done: i, total: items.length, current: p, output_path: p.replace(/\.\w+$/, cmd === "batch_convert" ? "." + args.dto.format : "_upscaled_2x.png"), info: { input_bytes: 180_000, output_bytes: cmd === "batch_convert" ? 120_000 : 2_000_000, width: 2560, height: 1440, fallback, animated: /\.gif$/.test(p) } })
+          // Each item reports its own source file's numbers, like the real backend.
+          const src = files.find(([n]) => p.endsWith("/" + n)) || [p, "", 960, 640, 180_000]
+          const [, , sw, sh, sb] = src
+          const up = cmd === "batch_upscale"
+          const ratio = { jpg: 0.62, png: 1.9, webp: 0.55, gif: 1.1, bmp: 3.0, tiff: 3.1, ico: 0.4, ppm: 3.0 }[args.dto.format] || 0.7
+          const info = up
+            ? { input_bytes: sb, output_bytes: Math.round(sb * 3.6), width: sw * 2, height: sh * 2, fallback, animated: /\.gif$/.test(p) }
+            : { input_bytes: sb, output_bytes: Math.round(sb * ratio), width: sw, height: sh, fallback, animated: /\.gif$/.test(p) }
+          ch.onmessage({ event: "ItemCompleted", batch_id: "job-9", done: i, total: items.length, current: p, output_path: p.replace(/\.\w+$/, up ? "_upscaled_2x.png" : "." + args.dto.format), info })
         }
       }
-      ch.onmessage({ event: "Completed", batch_id: "job-9", total: items.length, successes: items.length - 1, failures: 0 })
+      ch.onmessage({ event: "Completed", batch_id: "job-9", total: items.length, successes: items.length - (items.length >= 4 ? 2 : items.length >= 3 ? 1 : 0), failures: items.length >= 4 ? 1 : 0 })
       return { batch_id: "job-9", total: items.length }
     }
     default:

@@ -23,13 +23,23 @@ export function h(tag, props = {}, children = []) {
 
 export function fmtBytes(n) {
   if (!n && n !== 0) return "—"
-  if (n < 1024) return `${n} B`
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`
-  if (n < 1024 * 1024 * 1024) return `${(n / 1024 / 1024).toFixed(1)} MB`
-  return `${(n / 1024 / 1024 / 1024).toFixed(2)} GB`
+  if (n < 1024) return `${n}\u00a0B`
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)}\u00a0KB`
+  if (n < 1024 * 1024 * 1024) return `${(n / 1024 / 1024).toFixed(1)}\u00a0MB`
+  return `${(n / 1024 / 1024 / 1024).toFixed(2)}\u00a0GB`
 }
 
-export const fmtDims = (w, h) => (w && h ? `${w} × ${h}` : "—")
+export const fmtDims = (w, h) => (w && h ? `${w}\u00a0×\u00a0${h}` : "—")
+
+/** Fill `el` with " · "-separated parts that each stay on one line, so a
+ * number is never split from its unit or across its decimal point. */
+export function setParts(el, parts) {
+  el.replaceChildren()
+  parts.filter(Boolean).forEach((p, i) => {
+    if (i) el.append(" · ")
+    el.append(h("span", { class: "nb", text: p }))
+  })
+}
 
 export function baseName(p) {
   return (p || "").split(/[/\\]/).pop()
