@@ -4,7 +4,7 @@
  * conversion are separate pages; both batch pages work on a whole folder.
  * All file access goes through Rust commands (native pickers grant access). */
 import { invoke, makeChannel } from "./lib/ipc.js"
-import { $, h, toast, fmtBytes, fmtDims, baseName, extOf, setImageFromDataUrl, stemOf, icons, errorText, errorDetail } from "./lib/ui.js"
+import { $, h, toast, clearToastsFor, isOnScreen, fmtBytes, fmtDims, baseName, extOf, setImageFromDataUrl, stemOf, icons, errorText, errorDetail } from "./lib/ui.js"
 import { createUpscaleOptions, createFormatPicker, qualityRule, computeSize, OUTPUT_FORMATS } from "./lib/options.js"
 import { settings, loadSettings, saveSettings, addRecent, onSettings, prefs, outputExt, outputPathFor, renderTemplate, isTempPath, DEFAULT_TEMPLATE } from "./lib/store.js"
 import { createBatchPage } from "./lib/batch.js"
@@ -18,6 +18,8 @@ const IMAGE_FILTER = /^image\//
 const pages = ["upscale", "batch-upscale", "convert", "batch-convert", "settings"]
 function go(page) {
   if (!pages.includes(page)) page = "upscale"
+  const leaving = document.querySelector(".page.active")?.id
+  clearToastsFor(leaving, "page-" + page)
   document.querySelectorAll(".nav-item").forEach((b) => b.classList.toggle("active", b.dataset.page === page))
   document.querySelectorAll(".page").forEach((p) => p.classList.toggle("active", p.id === "page-" + page))
   prefs.set("page", page)
@@ -257,7 +259,8 @@ function showUpResult(r, o, seconds) {
     ]),
     ].filter(Boolean)
   )
-  if (r.used_fallback) toast(fallbackNote(r, o), "warn", 7000)
+  // The result card says it all; a notice only when the user is on another page.
+  if (!isOnScreen(box)) toast(r.used_fallback ? `放大完成（${fallbackNote(r, o)}）` : "放大完成 · " + fmtDims(r.width, r.height), r.used_fallback ? "warn" : "ok", 7000, "page-upscale")
   box.scrollIntoView({ behavior: "smooth", block: "nearest" })
 }
 function showUpError(msg) {

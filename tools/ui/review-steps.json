@@ -100,5 +100,24 @@
   "js": "document.querySelector('[data-page=settings]').click()",
   "wait": 700,
   "shot": "14-settings.png"
+ },
+ {
+  "js": "document.querySelector('#stOutMode .radio-card[data-mode=source]').click()",
+  "wait": 700,
+  "shot": "15-settings-toast.png"
+ },
+ {
+  "js": "document.querySelector('[data-page=batch-convert]').click()",
+  "wait": 600
+ },
+ {
+  "js": "document.querySelector('#bc .btn-hero').click(); setTimeout(()=>document.querySelector('[data-page=upscale]').click(),300)",
+  "wait": 3200,
+  "shot": "16-background-done-toast.png"
+ },
+ {
+  "js": "document.querySelector('[data-page=batch-convert]').click()",
+  "wait": 900,
+  "shot": "17-back-on-page-toast-cleared.png"
  }
 ]

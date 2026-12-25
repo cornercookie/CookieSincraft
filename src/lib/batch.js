@@ -4,7 +4,7 @@
  * review the matching files and untick any you don't want → choose the
  * target (format, or resolution) → run, with live progress per file. */
 import { invoke, makeChannel } from "./ipc.js"
-import { h, toast, fmtBytes, fmtDims, baseName, dirName, joinPath, ring, icons, stemOf, errorText, errorDetail } from "./ui.js"
+import { h, toast, isOnScreen, fmtBytes, fmtDims, baseName, dirName, joinPath, ring, icons, stemOf, errorText, errorDetail } from "./ui.js"
 import { createUpscaleOptions, createFormatPicker, qualityRule, computeSize, OUTPUT_FORMATS } from "./options.js"
 import { settings, prefs, outputExt, outputPathFor, saveSettings } from "./store.js"
 
@@ -488,7 +488,8 @@ export function createBatchPage(root, kind) {
       }
       if (error) sub += ` · ${errorText(error)}`
       progSub.textContent = sub
-      toast(`${isUpscale ? "批次放大" : "批次轉檔"}${progTitle.textContent} ${parts.join("、")}`, failed || fellBack ? "warn" : kindOfEnd === "Completed" ? "ok" : "warn")
+      // The progress panel shows the result; notify only when the user left the page.
+      if (!isOnScreen(root)) toast(`${isUpscale ? "批次放大" : "批次轉檔"}${progTitle.textContent} ${parts.join("、")}`, failed || fellBack ? "warn" : kindOfEnd === "Completed" ? "ok" : "warn", 7000, root.closest(".page")?.id)
       updateSummary()
     }
 

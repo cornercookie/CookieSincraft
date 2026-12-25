@@ -68,15 +68,39 @@ export function setImageFromDataUrl(img, dataUrl) {
   img.src = url
 }
 
-export function toast(message, kind = "info", ms = 4200) {
-  const box = $("toasts")
-  const el = h("div", { class: `toast ${kind}`, text: message })
-  box.append(el)
-  setTimeout(() => {
-    el.classList.add("out")
-    setTimeout(() => el.remove(), 400)
-  }, ms)
+/** Page a toast belongs to: the page that was showing when it was raised,
+ * or the page whose work finished in the background (`page` argument). */
+const activePage = () => document.querySelector(".page.active")?.id || ""
+
+function dropToast(el) {
+  if (!el.isConnected || el.classList.contains("out")) return
+  el.classList.add("out")
+  setTimeout(() => el.remove(), 350)
 }
+
+/** Short notice at the top right. It closes by itself (4–7 s), has a close
+ * button, and is cleared when the user changes page (see clearToastsFor). */
+export function toast(message, kind = "info", ms = 4200, page = activePage()) {
+  const box = $("toasts")
+  const el = h("div", { class: `toast ${kind}`, role: kind === "err" ? "alert" : "status", dataset: { page } }, [
+    h("span", { class: "toast-text", text: message }),
+    h("button", { class: "toast-close", type: "button", title: "關閉", "aria-label": "關閉", text: "×", onclick: () => dropToast(el) }),
+  ])
+  box.append(el)
+  setTimeout(() => dropToast(el), Math.max(ms, kind === "err" ? 7000 : ms))
+}
+
+/** On a page change: drop the notices about the page being left and about the
+ * page being opened (its own panels show the result). Notices raised for a
+ * page the user is not on (background batch done) stay until then. */
+export function clearToastsFor(...pages) {
+  for (const el of document.querySelectorAll("#toasts .toast")) {
+    if (pages.includes(el.dataset.page)) dropToast(el)
+  }
+}
+
+/** True when the page holding `el` is the one on screen. */
+export const isOnScreen = (el) => !!el?.closest(".page")?.classList.contains("active")
 
 /** Simple modal; resolves with the chosen button value. */
 export function modal(title, message, buttons) {

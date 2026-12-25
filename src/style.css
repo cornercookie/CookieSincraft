@@ -577,3 +577,7 @@ details.more .chips { margin-top: 10px; }
   .brand { gap: 10px; padding-left: 4px; padding-right: 4px; }
   .brand b { font-size: 15px; }
 }
+.toast { display: flex; align-items: flex-start; gap: 10px; }
+.toast-text { flex: 1; min-width: 0; line-height: 1.5; }
+.toast-close { flex: none; width: 22px; height: 22px; margin: -2px -6px 0 0; border-radius: 6px; color: var(--text-3); font-size: 16px; line-height: 1; display: grid; place-items: center; }
+.toast-close:hover { background: rgba(255, 255, 255, 0.08); color: var(--text); }
