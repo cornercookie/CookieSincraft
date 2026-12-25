@@ -31,7 +31,7 @@ flowchart LR
 | 6 | 動圖 | `Converter::is_animated`；`ImageMeta.animated`、`BatchItemInfo.animated`；放大／轉換頁標籤與結果提示 | `converter.rs`、`app.js`、`index.html` |
 | 7 | 記錄檔 | WorkerGuard 存進 `LOG_GUARD`（`OnceLock`） | `commands.rs` |
 | 8 | 小視窗版面 | ≤1180 寬：側欄 208px、檔案清單拿掉格式欄；視窗列可換行；細節比較標題不換行；側欄圖示不縮 | `style.css` |
-| 9 | 小螢幕 | 啟動時縮到螢幕工作區 96% 並置中；最小 960×600；設定欄內捲動、開始按鈕固定在底部（底色只在內容捲到下面時出現） | `main.rs`、`tauri.conf.json`、`style.css`、`app.js` |
+| 9 | 小螢幕 | 啟動時縮到螢幕工作區 96% 並置中；最小 960×600；設定欄分成「捲動區」與「按鈕區」，按鈕永遠在捲動區下方、不蓋住設定，捲動區還有內容時底部淡出並提示「往下捲動還有更多設定」；≤960 寬單欄時按鈕列固定在視窗底部（不透明）；提示訊息移到右上角；前端版本號改讀 `src/package.json` | `main.rs`、`tauri.conf.json`、`style.css`、`app.js`、`index.html`、`batch.js` |
 | 10 | 錯誤訊息 | 前端 `errorText`／`errorDetail`：依關鍵字轉中文，原文留在「詳細」 | `src/lib/ui.js`、`app.js`、`batch.js` |
 | 11 | 保留子資料夾 | `BatchConvertDto.source_root`；`is_derived_output_allowed` 接受授權資料夾下的子資料夾（可尚未存在，既有部分不得經捷徑逃出）；後端建立資料夾 | `commands.rs`、`batch.js` |
 
@@ -41,12 +41,12 @@ flowchart LR
 | --- | --- |
 | `docker-verify.sh rust` | 全部通過，301 項（新增：EXIF 方向 4 種、bleed、`publish_by_copy` 不覆蓋、動圖判斷、指令流程的保留子資料夾／透明邊緣／`..` 拒絕／批次動圖與 AI 退回標記） |
 | 實測探針（改前→改後） | 見下表 |
-| 介面截圖 | mock IPC，960×600、1024×680、1280×720、1360×880 各 14 張：載入、完成、錯誤、動圖、批次放大（含子資料夾、AI 退回、失敗中文訊息）、批次轉檔、格式轉換、設定 |
+| 介面截圖 | mock IPC，960×600、1024×680、1280×720、1360×880 各 14 張（第 3 輪，65be557）：載入、完成、錯誤、動圖、批次放大（含子資料夾、AI 退回、失敗中文訊息）、批次轉檔、格式轉換、設定 |
 
 ## 未驗證
 
 - Windows 實機：視窗縮放到螢幕（`work_area`）、WebView2 的固定按鈕與捲動、FAT32／exFAT 隨身碟上的實際寫入（雲端機器掛不起這類磁碟；`publish_by_copy` 以單元測試驗證）。
-- 960×600 截圖中預覽圖的淡入動畫在 WebKitGTK 截圖工具裡停在第一格（其他尺寸正常），判斷是截圖環境問題，WebView2 未確認。
+- 960×600 預覽圖：查過，截圖環境（Xvfb + WebKitGTK）一秒只畫約 1 格（`requestAnimationFrame` 4 秒只觸發 2 次），淡入動畫還沒開始就被拍下；等 2.2 秒後在 960×600 正常顯示，App 本身沒有錯。WebView2 實機未確認。
 - 色彩描述檔（ICC）、16 位元、真正的逐格動圖處理不在本任務範圍。
 
 ## 審查
