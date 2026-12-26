@@ -595,3 +595,5 @@ img { -webkit-user-drag: none; user-select: none; }
   content: "載入中…"; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
   padding: 6px 14px; border-radius: 99px; background: rgba(0, 0, 0, 0.65); color: #fff; font-size: 12px; pointer-events: none;
 }
+/* The hint stays on one line in a narrow preview (it wrapped at 1024 wide). */
+.canvas-hint { white-space: nowrap; max-width: calc(100% - 24px); overflow: hidden; text-overflow: ellipsis; }
