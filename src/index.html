@@ -92,7 +92,7 @@
                 <button class="btn btn-sm" id="upChange">更換圖片</button>
               </div>
               <div class="canvas" id="upCanvas">
-                <img class="preview" id="upPreview" alt="預覽">
+                <img class="preview" id="upPreview" alt="預覽" draggable="false">
                 <div class="focus-box hidden" id="upFocus"></div>
                 <div class="canvas-hint hidden" id="upHint">點圖上任何位置，比較那一塊的細節</div>
               </div>
@@ -101,9 +101,9 @@
                   <div class="section-title nowrap"><span>細節比較 · 1:1 像素</span></div>
                   <span class="pill" id="upCompareInfo"></span>
                 </div>
-                <div class="compare-frame" id="upCompareFrame">
-                  <img id="upBefore" alt="放大前">
-                  <div class="after-wrap" id="upAfterWrap"><img id="upAfter" alt="放大後"></div>
+                <div class="compare-frame" id="upCompareFrame" tabindex="0" role="slider" aria-label="拖動或用左右鍵比較放大前後" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50">
+                  <img id="upBefore" alt="放大前" draggable="false">
+                  <div class="after-wrap" id="upAfterWrap"><img id="upAfter" alt="放大後" draggable="false"></div>
                   <div class="compare-handle" id="upHandle"></div>
                   <span class="compare-tag left">原圖直接拉大</span>
                   <span class="compare-tag right" id="upAfterTag">放大後</span>
@@ -168,7 +168,7 @@
               </div>
             </div>
             <div class="info-card hidden" id="cvInfo">
-              <div class="thumb"><img id="cvThumb" alt="縮圖"></div>
+              <div class="thumb"><img id="cvThumb" alt="縮圖" draggable="false"></div>
               <div>
                 <dl class="kv">
                   <dt>檔名</dt><dd id="cvName"></dd>

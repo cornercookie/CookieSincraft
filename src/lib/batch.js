@@ -76,7 +76,7 @@ export function createBatchPage(root, kind) {
   ])
   const step2 = h("div", { class: "card card-pad" }, [
     h("div", { class: "section-title" }, [h("span", { class: "step-no", text: "2" }), "來源格式與檔案清單", countAside]),
-    h("div", { class: "field-label", text: "要處理哪些格式？（可多選）" }),
+    h("div", { class: "field-label", text: "要處理資料夾裡哪些來源格式？（可多選，不是輸出格式）" }),
     h("div", { class: "list-tools" }, [formatChips]),
     h("div", { class: "list-tools" }, [search, btnAll, btnNone, btnInvert]),
     table,
@@ -245,6 +245,13 @@ export function createBatchPage(root, kind) {
     const bytes = sel.reduce((a, f) => a + (f.size || 0), 0)
     summaryN.textContent = String(sel.length)
     setParts(summaryS, ["個檔案已選", `共 ${fmtBytes(bytes)}`])
+    // Say the target on the button itself, so the source-format chips in
+    // step 2 cannot be mistaken for the output format (v0.4.1 report).
+    const startText = btnStart.querySelector(".label span")
+    if (startText && !state.running) {
+      if (isUpscale) startText.textContent = "開始批次放大"
+      else startText.textContent = `開始批次轉檔，轉成 ${(OUTPUT_FORMATS.find((f) => f.id === fmtPicker.get()) || { name: fmtPicker.get() }).name}`
+    }
     countAside.textContent = state.files.length ? `已選 ${sel.length} / ${filtered().length}` : ""
     const list = filtered()
     headCheck.checked = list.length > 0 && list.every((f) => f.on)
@@ -406,6 +413,7 @@ export function createBatchPage(root, kind) {
     let fellBack = 0
     let animated = 0
     state.running = true
+    state.runFormat = isUpscale ? null : fmtPicker.get()
     btnStart.disabled = true
     btnStart.classList.add("busy")
     btnCancel.disabled = false
@@ -476,12 +484,13 @@ export function createBatchPage(root, kind) {
       btnCancel.classList.add("hidden")
       if (kindOfEnd === "Completed") progRing.set(100)
       const parts = [`成功 ${ok}`]
+      const target = isUpscale ? null : (OUTPUT_FORMATS.find((f) => f.id === state.runFormat) || { name: state.runFormat }).name
       if (skipped) parts.push(`略過 ${skipped}`)
       if (failed) parts.push(`失敗 ${failed}`)
       if (fellBack) parts.push(`${fellBack} 張改用一般演算法`)
       if (animated) parts.push(`${animated} 張動圖只處理第一格`)
       progTitle.textContent = kindOfEnd === "Completed" ? "完成！" : kindOfEnd === "Cancelled" ? "已取消" : "批次失敗"
-      const segs = [...parts]
+      const segs = target ? [`轉成 ${target}`, ...parts] : [...parts]
       if (!isUpscale && savedIn && savedOut) {
         const diff = savedOut - savedIn
         segs.push(`總大小 ${fmtBytes(savedIn)} → ${fmtBytes(savedOut)}`, `${diff <= 0 ? "省下" : "多了"} ${fmtBytes(Math.abs(diff))}`)
@@ -508,7 +517,7 @@ export function createBatchPage(root, kind) {
         })
       } else {
         await invoke("batch_convert", {
-          dto: { items: sel.map((f) => f.path), format: fmtPicker.get(), quality, output_folder: outFolder, conflict: state.conflict, source_root: outFolder && state.keepTree && state.folder ? state.folder : null },
+          dto: { items: sel.map((f) => f.path), format: state.runFormat, quality, output_folder: outFolder, conflict: state.conflict, source_root: outFolder && state.keepTree && state.folder ? state.folder : null },
           onEvent: channel,
         })
       }

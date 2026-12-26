@@ -3,6 +3,8 @@
   "version": "0.4.1",
   "identifier": "com.cookiesincraft.dev",
   "build": {
+    "beforeBuildCommand": "npm run build",
+    "beforeDevCommand": "npm run build",
     "frontendDist": "gen/dist"
   },
   "bundle": {

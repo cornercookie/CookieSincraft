@@ -1,0 +1,6 @@
+# End-to-end image: the verification image plus WebKitWebDriver, tauri-driver
+# and `file`, to drive the real app with real input (tools/e2e/).
+FROM cookiesincraft-verify
+RUN apt-get update && apt-get install -y --no-install-recommends webkit2gtk-driver file \
+    && rm -rf /var/lib/apt/lists/*
+RUN cargo install tauri-driver --locked --root /usr/local

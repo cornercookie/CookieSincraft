@@ -97,7 +97,8 @@ export async function invoke(cmd, args) {
       return res
     }
     case "compare_crop":
-      return { before: art(360, 360, false), after: art(360, 360, true), x: 780, y: 460, size: 360 }
+      await sleep(120)
+      return { before: art(360, 360, false), after: art(360, 360, true), x: Math.round(Math.min(Math.max(args.centerX * 1920 - 180, 0), 1560)), y: Math.round(Math.min(Math.max(args.centerY * 1280 - 180, 0), 920)), size: 360 }
     case "convert_image": return { output_path: args.outputPath, input_bytes: 845_000, output_bytes: 212_000 }
     case "batch_upscale":
     case "batch_convert": {

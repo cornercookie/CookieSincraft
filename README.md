@@ -26,14 +26,24 @@ cd src
 npm install
 npm run build          # 前端輸出到 src-tauri/gen/dist
 cd ..
-./src/node_modules/.bin/tauri build
+./src/node_modules/.bin/tauri build   # 會先自動重建前端（beforeBuildCommand），不會打包到舊介面
 ```
+
+在 Windows 上確認版本：設定頁最下面會顯示 `CookieSincraft v0.4.x`，要和 `src/package.json` 的版本一致。
 
 `fetch-realesrgan.mjs` 把官方 realesrgan-ncnn-vulkan 執行檔與兩個模型（動漫 realesr-animevideov3、照片 realesrgan-x4plus）放到 `src-tauri/binaries/`（不進版控）。沒有先執行時 `cargo build`／`cargo test`／`tauri build` 會因找不到這些檔案而失敗。
 
 產物位於 `target/release/` 與 `target/release/bundle/`。
 
 ## 測試
+
+真的操作一遍（真的 App、真的後端、真的滑鼠點擊與拖動，輸出檔用 `file` 與讀像素檢查，五個頁面與四種視窗大小）：
+
+```bash
+tools/e2e/run-e2e.sh target-docker/e2e --sizes 1280x720,960x600,1024x680,1360x880
+```
+
+結果在 `target-docker/e2e/results.json`，驗收表見 `docs/[#9]真實操作驗收/驗收表.md`。
 
 ```bash
 node scripts/fetch-realesrgan.mjs

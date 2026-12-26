@@ -584,3 +584,14 @@ details.more .chips { margin-top: 10px; }
 
 /* A stats part (number + unit) never breaks inside itself. */
 .nb { white-space: nowrap; }
+
+/* Images never start the browser's own image drag (it swallowed the pointer
+   in WebView2, so the comparison could not be dragged). */
+img { -webkit-user-drag: none; user-select: none; }
+.compare-frame { user-select: none; -webkit-user-select: none; }
+.compare-frame:focus-visible { outline: 2px solid var(--pink); outline-offset: 3px; }
+.compare-frame.loading img { filter: brightness(0.6) saturate(0.7); transition: filter 0.2s; }
+.compare-frame.loading::after {
+  content: "載入中…"; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  padding: 6px 14px; border-radius: 99px; background: rgba(0, 0, 0, 0.65); color: #fff; font-size: 12px; pointer-events: none;
+}

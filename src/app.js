@@ -240,7 +240,7 @@ function showUpResult(r, o, seconds) {
   const box = $("upResult")
   box.className = "result"
   const factor = r.source_width ? r.width / r.source_width : 0
-  const algoName = document.querySelector("#upOptions .algo.on .algo-name")?.textContent || o.algorithm
+  const algoName = (document.querySelector("#upOptions .algo.on .algo-name") || document.querySelector("#upOptions details.more .chip.on"))?.textContent || o.algorithm
   box.replaceChildren(
     ...[
     h("h3", {}, [h("span", { class: "ok", text: "✓" }), "放大完成"]),
@@ -267,7 +267,7 @@ function showUpError(msg) {
   const box = $("upResult")
   box.className = "result err"
   const detail = errorDetail(msg)
-  box.replaceChildren(h("h3", { text: "放大失敗" }), h("p", { class: "err-text", text: errorText(msg) }), detail ? h("div", { class: "path", text: "詳細：" + detail }) : null)
+  box.replaceChildren(...[h("h3", { text: "放大失敗" }), h("p", { class: "err-text", text: errorText(msg) }), detail ? h("div", { class: "path", text: "詳細：" + detail }) : null].filter(Boolean))
   box.scrollIntoView({ behavior: "smooth", block: "nearest" })
 }
 
@@ -287,7 +287,14 @@ async function exportUpscaled() {
 }
 
 // ---- 1:1 detail comparison ----
+// Images must never start the browser's own image drag: in WebView2
+// (Chromium) that drag swallowed the pointer, so the split handle froze and
+// clicks on the preview went nowhere (v0.4.1 report).
+document.addEventListener("dragstart", (e) => {
+  if (e.target instanceof HTMLImageElement) e.preventDefault()
+})
 const canvas = $("upCanvas")
+let compareSeq = 0
 canvas.addEventListener("click", (e) => {
   if (!up.result) return
   const img = $("upPreview")
@@ -297,9 +304,27 @@ canvas.addEventListener("click", (e) => {
   if (x < 0 || x > 1 || y < 0 || y > 1) return
   loadCompare(x, y)
 })
+function placeFocus(x0, y0, w, h) {
+  const img = $("upPreview")
+  const cr = canvas.getBoundingClientRect()
+  const ir = img.getBoundingClientRect()
+  const box = $("upFocus")
+  box.style.left = ir.left - cr.left + x0 * ir.width + "px"
+  box.style.top = ir.top - cr.top + y0 * ir.height + "px"
+  box.style.width = w * ir.width + "px"
+  box.style.height = h * ir.height + "px"
+  box.classList.remove("hidden")
+}
 async function loadCompare(x, y) {
   if (!up.result) return
   up.focus = { x, y }
+  const seq = ++compareSeq
+  // Answer the click at once: move the box where the crop will be and dim
+  // the comparison until the new crop arrives.
+  const fw = Math.min(1, 360 / up.result.width)
+  const fh = Math.min(1, 360 / up.result.height)
+  placeFocus(Math.max(0, Math.min(1 - fw, x - fw / 2)), Math.max(0, Math.min(1 - fh, y - fh / 2)), fw, fh)
+  frame.classList.add("loading")
   try {
     const crop = await invoke("compare_crop", {
       inputPath: up.file.path,
@@ -308,42 +333,53 @@ async function loadCompare(x, y) {
       centerY: y,
       size: 360,
     })
+    if (seq !== compareSeq) return // a newer click already asked for another spot
     setImageFromDataUrl($("upBefore"), crop.before)
     setImageFromDataUrl($("upAfter"), crop.after)
     $("upCompare").classList.remove("hidden")
     $("upHint").classList.remove("hidden")
     $("upCompareInfo").textContent = `放大後的 ${crop.size}×${crop.size} 區塊（位置 ${crop.x}, ${crop.y}）`
-    // Focus box on the preview.
-    const img = $("upPreview")
-    const cr = canvas.getBoundingClientRect()
-    const ir = img.getBoundingClientRect()
-    const fx = crop.size / up.result.width
-    const fy = crop.size / up.result.height
-    const box = $("upFocus")
-    box.style.left = ir.left - cr.left + (crop.x / up.result.width) * ir.width + "px"
-    box.style.top = ir.top - cr.top + (crop.y / up.result.height) * ir.height + "px"
-    box.style.width = fx * ir.width + "px"
-    box.style.height = fy * ir.height + "px"
-    box.classList.remove("hidden")
-    setSplit(0.5)
+    placeFocus(crop.x / up.result.width, crop.y / up.result.height, crop.size / up.result.width, crop.size / up.result.height)
+    setSplit(split)
   } catch (e) {
-    console.warn("compare failed", e)
+    if (seq === compareSeq) toast("細節比較載入失敗：" + errorText(e), "err", 7000, "page-upscale")
+  } finally {
+    if (seq === compareSeq) frame.classList.remove("loading")
   }
 }
 const frame = $("upCompareFrame")
+let split = 0.5
 function setSplit(t) {
-  const v = Math.max(0, Math.min(1, t))
-  $("upAfterWrap").style.clipPath = `inset(0 0 0 ${v * 100}%)`
-  $("upHandle").style.left = `calc(${v * 100}% - 1px)`
+  split = Math.max(0, Math.min(1, t))
+  $("upAfterWrap").style.clipPath = `inset(0 0 0 ${split * 100}%)`
+  $("upHandle").style.left = `calc(${split * 100}% - 1px)`
+  frame.setAttribute("aria-valuenow", String(Math.round(split * 100)))
 }
 let dragging = false
 frame.addEventListener("pointerdown", (e) => {
+  if (e.button !== 0) return
+  e.preventDefault()
   dragging = true
-  frame.setPointerCapture(e.pointerId)
+  try {
+    frame.setPointerCapture(e.pointerId)
+  } catch {}
+  frame.focus({ preventScroll: true })
   moveSplit(e)
 })
 frame.addEventListener("pointermove", (e) => dragging && moveSplit(e))
-frame.addEventListener("pointerup", () => (dragging = false))
+const stopDrag = () => (dragging = false)
+frame.addEventListener("pointerup", stopDrag)
+frame.addEventListener("pointercancel", stopDrag)
+frame.addEventListener("lostpointercapture", stopDrag)
+frame.addEventListener("keydown", (e) => {
+  const step = e.shiftKey ? 0.1 : 0.02
+  if (e.key === "ArrowLeft") setSplit(split - step)
+  else if (e.key === "ArrowRight") setSplit(split + step)
+  else if (e.key === "Home") setSplit(0)
+  else if (e.key === "End") setSplit(1)
+  else return
+  e.preventDefault()
+})
 function moveSplit(e) {
   const r = frame.getBoundingClientRect()
   setSplit((e.clientX - r.left) / r.width)
@@ -434,7 +470,7 @@ $("cvStart").addEventListener("click", async () => {
     const box = $("cvResult")
     box.className = "result err"
     const detail = errorDetail(e)
-    box.replaceChildren(h("h3", { text: "轉換失敗" }), h("p", { class: "err-text", text: errorText(e) }), detail ? h("div", { class: "path", text: "詳細：" + detail }) : null)
+    box.replaceChildren(...[h("h3", { text: "轉換失敗" }), h("p", { class: "err-text", text: errorText(e) }), detail ? h("div", { class: "path", text: "詳細：" + detail }) : null].filter(Boolean))
   } finally {
     btn.disabled = false
     btn.classList.remove("busy")
@@ -450,6 +486,7 @@ function showCvResult(res, fmt) {
   const barIn = h("i")
   const barOut = h("i")
   box.replaceChildren(
+    ...[
     h("h3", {}, [h("span", { class: "ok", text: "✓" }), `已轉成 ${fmt.toUpperCase()}`]),
     h("div", { class: "size-bars" }, [
       h("div", { class: "size-bar" }, [h("span", { text: "原檔" }), h("div", { class: "track" }, [barIn]), h("b", { text: fmtBytes(inB) })]),
@@ -457,7 +494,8 @@ function showCvResult(res, fmt) {
     ]),
     h("div", { class: "delta " + (pct <= 0 ? "down" : "up"), text: pct <= 0 ? `小了 ${Math.abs(pct)}%` : `大了 ${pct}%` }),
     cv.file?.animated ? h("div", { class: "pill warn", text: "這是動圖：只轉了第一格" }) : null,
-    h("div", { class: "path", text: res.output_path })
+    h("div", { class: "path", text: res.output_path }),
+    ].filter(Boolean)
   )
   box.scrollIntoView({ behavior: "smooth", block: "nearest" })
   requestAnimationFrame(() => {

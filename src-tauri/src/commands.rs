@@ -1372,19 +1372,39 @@ fn image_to_base64_preview(image: &image::DynamicImage) -> String {
     )
 }
 
+/// Test-only stand-in for the native dialogs (cargo feature `e2e`): reads the
+/// next answer for `kind` from `$CS_E2E_PICKS/<kind>` (one path per line; an
+/// empty file means the user cancelled). Without the feature, or without the
+/// file, the real dialog opens.
+#[cfg(feature = "e2e")]
+fn e2e_pick(kind: &str) -> Option<Vec<PathBuf>> {
+    let dir = std::env::var_os("CS_E2E_PICKS")?;
+    let text = std::fs::read_to_string(Path::new(&dir).join(kind)).ok()?;
+    Some(text.lines().map(str::trim).filter(|l| !l.is_empty()).map(PathBuf::from).collect())
+}
+#[cfg(not(feature = "e2e"))]
+fn e2e_pick(_kind: &str) -> Option<Vec<PathBuf>> {
+    None
+}
+fn e2e_one(kind: &str) -> Option<Option<PathBuf>> {
+    e2e_pick(kind).map(|v| v.into_iter().next())
+}
+
 /// Open a native file picker dialog and return the selected image path.
 /// The selected path is added to the read allowlist.
 #[tauri::command]
 pub fn select_image(state: State<'_, AppState>) -> Result<Option<String>, String> {
-    let selected = FileDialog::new()
-        .add_filter(
-            "Image",
-            &[
-                "png", "jpg", "jpeg", "webp", "gif", "tiff", "tif", "bmp", "ico", "pnm", "pbm",
-                "pgm", "ppm", "pam",
-            ],
-        )
-        .pick_file();
+    let selected = e2e_one("image").unwrap_or_else(|| {
+        FileDialog::new()
+            .add_filter(
+                "Image",
+                &[
+                    "png", "jpg", "jpeg", "webp", "gif", "tiff", "tif", "bmp", "ico", "pnm",
+                    "pbm", "pgm", "ppm", "pam",
+                ],
+            )
+            .pick_file()
+    });
     if let Some(ref path) = selected {
         let path_str = path.to_string_lossy().to_string();
         state.allow_read(&path_str);
@@ -1408,7 +1428,7 @@ pub fn select_save_path(
             dialog = dialog.add_filter(name, &exts);
         }
     }
-    let selected = dialog.save_file();
+    let selected = e2e_one("save").unwrap_or_else(|| dialog.save_file());
     if let Some(ref path) = selected {
         let path_str = path.to_string_lossy().to_string();
         state.allow_write_file(&path_str);
@@ -1425,7 +1445,7 @@ pub fn select_output_folder(
     state: State<'_, AppState>,
     app: AppHandle,
 ) -> Result<Option<String>, String> {
-    let selected = FileDialog::new().pick_folder();
+    let selected = e2e_one("output_folder").unwrap_or_else(|| FileDialog::new().pick_folder());
     if let Some(ref path) = selected {
         let path_str = path.to_string_lossy().to_string();
         state.allow_write_folder(&path_str);
@@ -1444,7 +1464,7 @@ pub fn select_output_folder(
 /// The folder is granted for `scan_folder` only.
 #[tauri::command]
 pub fn select_input_folder(state: State<'_, AppState>) -> Result<Option<String>, String> {
-    let selected = FileDialog::new().pick_folder();
+    let selected = e2e_one("input_folder").unwrap_or_else(|| FileDialog::new().pick_folder());
     if let Some(ref path) = selected {
         state.allow_read_folder(&path.to_string_lossy());
     }
@@ -1708,6 +1728,34 @@ fn png_data_url(image: &image::DynamicImage) -> String {
     )
 }
 
+/// The last decoded pair for the detail comparison. Every click on the
+/// preview asks for a new crop of the same two images; decoding a large
+/// upscaled PNG each time took seconds, so the clicks looked dead.
+type ComparePair = (Arc<image::DynamicImage>, Arc<image::DynamicImage>);
+static COMPARE_CACHE: std::sync::Mutex<Option<(String, String, (u64, Option<std::time::SystemTime>), (u64, Option<std::time::SystemTime>), ComparePair)>> =
+    std::sync::Mutex::new(None);
+
+fn file_stamp(path: &str) -> (u64, Option<std::time::SystemTime>) {
+    std::fs::metadata(path).map(|m| (m.len(), m.modified().ok())).unwrap_or((0, None))
+}
+
+pub(crate) fn compare_images(input_path: &str, output_path: &str) -> Result<ComparePair, String> {
+    let (si, so) = (file_stamp(input_path), file_stamp(output_path));
+    if let Ok(guard) = COMPARE_CACHE.lock() {
+        if let Some((i, o, ci, co, pair)) = guard.as_ref() {
+            if i == input_path && o == output_path && *ci == si && *co == so {
+                return Ok(pair.clone());
+            }
+        }
+    }
+    let source = Arc::new(Converter::load_image(Path::new(input_path)).map_err(|e| e.to_string())?);
+    let output = Arc::new(Converter::load_image(Path::new(output_path)).map_err(|e| e.to_string())?);
+    if let Ok(mut guard) = COMPARE_CACHE.lock() {
+        *guard = Some((input_path.to_string(), output_path.to_string(), si, so, (source.clone(), output.clone())));
+    }
+    Ok((source, output))
+}
+
 #[tauri::command]
 pub async fn compare_crop(
     input_path: String,
@@ -1720,8 +1768,7 @@ pub async fn compare_crop(
     state.check_read(&input_path)?;
     state.check_read(&output_path)?;
     tokio::task::spawn_blocking(move || {
-        let source = Converter::load_image(Path::new(&input_path)).map_err(|e| e.to_string())?;
-        let output = Converter::load_image(Path::new(&output_path)).map_err(|e| e.to_string())?;
+        let (source, output) = compare_images(&input_path, &output_path)?;
         let (before, after, x, y, size) = compare_regions(&source, &output, center_x, center_y, size);
         Ok(CompareCropDto {
             before: png_data_url(&before),
@@ -1740,16 +1787,18 @@ pub async fn compare_crop(
 /// input for upscale or batch_upscale.
 #[tauri::command]
 pub fn select_multiple_images(state: State<'_, AppState>) -> Result<Vec<String>, String> {
-    let selected: Vec<PathBuf> = FileDialog::new()
-        .add_filter(
-            "Image",
-            &[
-                "png", "jpg", "jpeg", "webp", "gif", "tiff", "tif", "bmp", "ico", "pnm", "pbm",
-                "pgm", "ppm", "pam",
-            ],
-        )
-        .pick_files()
-        .unwrap_or_default();
+    let selected: Vec<PathBuf> = e2e_pick("images").unwrap_or_else(|| {
+        FileDialog::new()
+            .add_filter(
+                "Image",
+                &[
+                    "png", "jpg", "jpeg", "webp", "gif", "tiff", "tif", "bmp", "ico", "pnm",
+                    "pbm", "pgm", "ppm", "pam",
+                ],
+            )
+            .pick_files()
+            .unwrap_or_default()
+    });
     let mut paths = Vec::new();
     for path in selected {
         let path_str = path.to_string_lossy().to_string();
@@ -1912,6 +1961,9 @@ async fn execute_upscale(
     let (source_width, source_height) = image.dimensions();
     // Give fully transparent pixels their neighbours' colour so no algorithm
     // drags the black under transparency into the edges (dark fringe).
+    // An opaque source stays opaque: the upscalers work in RGBA, which made a
+    // JPEG upscaled to PNG an RGBA file a third larger for nothing.
+    let source_opaque = !image.color().has_alpha();
     let image = crate::converter::bleed_transparent(&image).unwrap_or(image);
     let sized = match size {
         Some(spec) => compute_target_size(source_width, source_height, spec),
@@ -2103,6 +2155,11 @@ async fn execute_upscale(
         }
 
         let output_format = parse_image_format(&format_from_path(job_clone.output_path.as_path()))?;
+        let upscaled = if source_opaque && upscaled.color().has_alpha() {
+            image::DynamicImage::ImageRgb8(upscaled.to_rgb8())
+        } else {
+            upscaled
+        };
         Converter::save_image_with_cancel(
             &upscaled,
             job_clone.output_path.as_path(),

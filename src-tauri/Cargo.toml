@@ -10,6 +10,11 @@ edition = "2021"
 [build-dependencies]
 tauri-build = { version = "2.0.0-beta", features = [] }
 
+[features]
+# Test-only: native file dialogs answer from $CS_E2E_PICKS/<kind> files so
+# the real app can be driven end to end (tools/e2e). Never in release builds.
+e2e = []
+
 [dependencies]
 tauri = { version = "2.0.0-beta", features = ["tray-icon", "wry"] }
 serde = { version = "1.0", features = ["derive"] }
